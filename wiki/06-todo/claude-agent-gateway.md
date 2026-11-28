@@ -239,7 +239,7 @@ client needs them.
       `claude-remote` Start/stop). Remaining: get your OK on that cluster-wide file change.
 - [ ] **Trust prompt vs CronJob:** does the accepted state survive a restart? This decides whether the daily CronJob
       is viable (see `claude-remote` First start).
-- [ ] **Stale `tests` branch:** merge `master` into `tests` first (see Phases).
+- [x] **Stale `tests` branch:** merge `master` into `tests` first (see Phases). Done (checked 2026-11-28: `tests` has every `master` commit).
 - [ ] **Memory:** measure the real footprint of both pods in v1, then set limits and node placement.
 - [ ] **Sandbox and read-only root filesystem** in a pod: test that they work with the CLI.
 - [ ] **Linux:** verify the pinned wheel set installs on both mini architectures (only macOS arm64 was tried).
@@ -258,7 +258,7 @@ client needs them.
 
 v1 (testing, `tests` branch):
 
-- [ ] **First:** merge `master` into the `tests` branch (merge, no force-push) so `shared-lib` is current, and get the
+- [x] **First (merge part done, checked 2026-11-28):** merge `master` into the `tests` branch (merge, no force-push) so `shared-lib` is current, and get the
       `applications/set-tests.yaml` replicas-ignore diff approved.
 - [ ] `claude-remote`: values, PVC, Vault-seeded credential (seed once), settings file with the allowlist, egress
       policy, one-time `kubectl exec -it` bootstrap, CronJob scaler, expiry alert, push token and scan.

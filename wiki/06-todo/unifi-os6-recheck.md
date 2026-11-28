@@ -68,6 +68,12 @@
       - Take the fresh console backup (item above) first. Use the UniFi device-upgrade button for this one switch only.
       - Afterwards: nodes `Ready`, Longhorn volumes healthy (rebuilds can take a while), Zigbee2MQTT reconnected to the
         coordinator, ArgoCD apps healthy.
+      - **Is it worth it? Not now (assessed 2026-11-28).** The 7.6.11 notes add Lock Port to UniFi Device (not needed),
+        an RSTP fix for aggregation switches (other hardware), a PoE-after-cold-boot fix (only matters after a power
+        loss, see the UPS plan), an SSH start fix and an AP-roaming/IGMP forwarding fix; nothing model-specific for this
+        switch. One community comment calls 7.6.11 early access and a user reports PoE trouble after it. The jump also
+        skips 7.5.15 (the smaller step). Do it together with a maintenance window that is needed anyway. Another switch
+        in the house already runs 7.6.11 without trouble.
 
 ## 2. Is `mcast_to_unicast` still needed, and does the watchdog still work?
 

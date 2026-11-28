@@ -40,10 +40,10 @@
 
 ## Dated items and decisions
 
-- [ ] **Usenet (Eweka) + Spotweb for Dutch and kids content**, Black Friday **2026-11-27**: decide before buying whether
-      one account may serve the three arr locations. Eweka's terms say accounts are for individual use and monitor
-      multi-IP logins (50 simultaneous connections). Options: ask support first, or three separate accounts
-      (about EUR 112 for 15 months on the deal). Nothing is bought yet.
+- [x] **Usenet (Eweka) + Spotweb for Dutch and kids content.** Done 2026-11-28: the Eweka account was bought in the Black
+      Friday deal and SABnzbd (plus qBittorrent) runs as a trial from the `tests` branch, see
+      [Media stack](../03-media-stack/overview.md#download-clients). Left: promote the trial apps from `tests` and retire
+      Download Station once its queue is empty.
 - [ ] **ESPHome 2026.9.0 OTA migration: the Christmas-village device is still pending.** Only bring it up in the
       weeks before Christmas.
 - [ ] **Storage operator leftovers** (from the 2026-10-31 build report; check each against the live chart first): pin the
