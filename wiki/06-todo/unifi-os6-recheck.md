@@ -56,7 +56,18 @@
 - [ ] Two devices in one room (an AP and a switch) were already offline before the update: find out why or retire them.
 - [ ] Take a fresh console backup in the UI (the last automatic one predates the update) and keep it with the other
       backups.
-- [ ] The rack switch has its own pending firmware: update it separately, not together with the console.
+- [ ] The rack switch has its own pending firmware (checked in the API 2026-11-28: 7.5.10 → 7.6.11): update it separately,
+      not together with the console. **This is a planned cluster outage, not a rolling update.** The switch reboots for a
+      few minutes and carries the 2.5G ports of `<node-a>` and `<node-b>`, the NAS port that also carries the VM node
+      `<vm-node>`, and the uplinks of two other switches, an AP and the PoE Zigbee coordinator. So all three k3s nodes
+      lose the network **at the same moment**, which means draining one node first does not help. Both Technitium
+      instances (primary and secondary) and the Home Assistant stack sit on those nodes too, so DNS, Home Assistant and
+      Zigbee are down for the duration.
+      - Prepare like the UPS rehearsal: quiet window (not 02:00–05:00, Plex Butler / Hyper Backup), household warned, a
+        laptop DNS fallback, all Longhorn volumes healthy, recent CNPG backups, Vault unseal keys at hand.
+      - Take the fresh console backup (item above) first. Use the UniFi device-upgrade button for this one switch only.
+      - Afterwards: nodes `Ready`, Longhorn volumes healthy (rebuilds can take a while), Zigbee2MQTT reconnected to the
+        coordinator, ArgoCD apps healthy.
 
 ## 2. Is `mcast_to_unicast` still needed, and does the watchdog still work?
 
