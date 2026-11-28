@@ -63,7 +63,8 @@ during mesh troubleshooting that in-pod logs are frequently already gone; see
 [Known Issues → the Matter mesh](../05-operations/known-issues.md#the-matter-thread-mesh-is-fragile-by-design).
 
 From the laptop, `scripts/loki-logs.sh` queries Loki without Grafana (port-forward, tenant header `1`, compact
-de-duplicated output); it also reaches the logs of finished Job pods that `kubectl logs` no longer can. The
+de-duplicated output); it also reaches the logs of finished Job pods that `kubectl logs` no longer can. `raw` also
+accepts metric queries (e.g. `count_over_time`; add `--step` for a range), printing one line per series. The
 `/loki-logs` skill and `log-fetcher` agent wrap it.
 
 ## Grafana

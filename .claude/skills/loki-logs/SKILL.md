@@ -23,6 +23,8 @@ only for a single trivial probe.
 4. `query -e` (errors/warn/fail/timeout) with `--limit 40`. Identical lines collapse to `(xN, last HH:MM:SS)`.
 5. Only then `-g '<specific text>'` around the interesting time, or `-v '<noise>'` to drop a chatty pattern.
 6. Still unclear → `raw '<LogQL>'`, or `--full` to keep the key=value tail.
+7. Metric queries (`raw 'sum by (app) (count_over_time({job="syslog"}[1h]))' --since 1h`) print one `{labels} value` line per series
+   (vector). Add `--step 15m` for a range (min/avg/max/last + <=12 points). Max range 30d; Loki's error is printed as-is.
 
 ```bash
 scripts/loki-logs.sh pods  -n storage -p snapshot-2h-2992 --from 2026-11-27T00:55 --to 2026-11-27T03:00
