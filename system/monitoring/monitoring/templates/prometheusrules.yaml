@@ -280,14 +280,14 @@ spec:
 
         - alert: MosquittoClientsDropped
           expr: >-
-            broker_clients_connected < 10
+            broker_clients_connected < 9
           for: 15m
           labels:
             severity: warning
             category: smarthome
           annotations:
             summary: "Fewer MQTT clients connected than usual"
-            description: "{{`{{ $value }}`}} clients connected for 15 minutes (normal is 10-11). Likely Zigbee2MQTT, Home Assistant or a group of Shellies lost the broker. See the Mosquitto dashboard (connects per user)."
+            description: "{{`{{ $value }}`}} clients connected for 15 minutes (normal is 10-11, never below 9 while healthy; below 9 means two or more clients such as Zigbee2MQTT or Home Assistant are gone). Likely Zigbee2MQTT, Home Assistant or a group of Shellies lost the broker. See the Mosquitto dashboard (connects per user)."
 
         - alert: MosquittoNoPublishes
           expr: >-

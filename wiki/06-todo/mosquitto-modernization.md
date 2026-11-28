@@ -146,9 +146,9 @@ Scope:
 - [x] Exporter: `sapcc/mosquitto-exporter` 0.8.0 (last release 2021, repo still maintained; Apache-2.0, 148 stars). Chosen because the alternatives are smaller and no more active; Renovate tracks the tag.
 - [x] `$SYS`-only `exporter` role + user, Vault keys written 2026-11-08 (password never in git).
 - [x] Small app + `ServiceMonitor` scaffolded (credentials via Secret).
-- [x] Verified live 2026-11-08 (`broker_clients_connected` ~10, ~100 publishes/min, 0 dropped). Alerts in `prometheusrules.yaml` group `mosquitto.alerts` (metrics missing, clients dropped, no publishes, dropped messages, connection churn); thresholds were retuned 2026-11-28 from 21 days of data (clients < 10, publishes < 60/min, connections > 5/min). The image is amd64-only (pinned off the Pi).
+- [x] Verified live 2026-11-08 (`broker_clients_connected` ~10, ~100 publishes/min, 0 dropped). Alerts in `prometheusrules.yaml` group `mosquitto.alerts` (metrics missing, clients dropped, no publishes, dropped messages, connection churn); thresholds were retuned 2026-11-28 from 21 days of data (clients < 9, publishes < 60/min, connections > 5/min). The image is amd64-only (pinned off the Pi).
 - [x] Panels added to the `Mosquitto` dashboard.
-- [x] Revisit the alert thresholds after a week of data. Done 2026-11-28 with 21 days of data: clients `< 10` for 15m (normal 10-11), publishes `< 60` for 15m (median ~240/min), connection churn `> 5` for 10m (worst burst ~4); dropped-messages and metrics-missing unchanged. The log alerts (`not authorised`, `Denied PUBLISH`) stay at `> 0`: only two incidents in 21 days.
+- [x] Revisit the alert thresholds after a week of data. Done 2026-11-28 with 21 days of data: clients `< 9` for 15m (normal 10-11, loosened the same day: fewer alerts, only when two or more clients are really gone), publishes `< 60` for 15m (median ~240/min), connection churn `> 5` for 10m (worst burst ~4); dropped-messages and metrics-missing unchanged. The log alerts (`not authorised`, `Denied PUBLISH`) stay at `> 0`: only two incidents in 21 days.
 - Not covered by metrics, stays on logs: per-user activity, rejected logins, ACL denials (`$SYS` has none of them).
 
 ## Waiting for 2.1.3 {#waiting-for-213}
