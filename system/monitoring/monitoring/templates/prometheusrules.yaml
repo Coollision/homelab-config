@@ -257,9 +257,10 @@ spec:
             description: "No successful scrape of the nut-exporter target for 15 minutes — the UPS pod, its node, or the ServiceMonitor may be down. This is a real gap, not the known short driver stalls (which don't take the exporter itself down)."
 
     # ─────────────────────────────────────────────────────────────────────────
-    # Mosquitto broker health (mosquitto-exporter, $SYS topics). Thresholds from the first live
-    # readings (2026-11-08): ~10 clients connected (Zigbee2MQTT, Home Assistant, 5 Shellies, EMS-ESP,
-    # 1-2 printers, the exporter itself), ~100 publishes/min, 0 dropped, ~2 connections/min.
+    # Mosquitto broker health (mosquitto-exporter, $SYS topics). Thresholds from 21 days of data
+    # (2026-11-07..28, after ACL enforcement): 10-11 clients connected (Zigbee2MQTT, Home Assistant,
+    # Shellies, EMS-ESP, printers, the exporter itself; min 9), median ~240 publishes/min (p5 ~220),
+    # 0 dropped, ~0.3 connections/min (worst burst ~4).
     # Security events (rejected logins) are log-based: see grafana-alerts/log-alerts.yaml.
     # ─────────────────────────────────────────────────────────────────────────
     - name: mosquitto.alerts
@@ -279,25 +280,25 @@ spec:
 
         - alert: MosquittoClientsDropped
           expr: >-
-            broker_clients_connected < 8
-          for: 10m
+            broker_clients_connected < 10
+          for: 15m
           labels:
             severity: warning
             category: smarthome
           annotations:
             summary: "Fewer MQTT clients connected than usual"
-            description: "{{`{{ $value }}`}} clients connected for 10 minutes (normal is about 10). Likely Zigbee2MQTT, Home Assistant or a group of Shellies lost the broker. See the Mosquitto dashboard (connects per user)."
+            description: "{{`{{ $value }}`}} clients connected for 15 minutes (normal is 10-11). Likely Zigbee2MQTT, Home Assistant or a group of Shellies lost the broker. See the Mosquitto dashboard (connects per user)."
 
         - alert: MosquittoNoPublishes
           expr: >-
-            broker_load_publish_received_5min < 1
-          for: 10m
+            broker_load_publish_received_5min < 60
+          for: 15m
           labels:
             severity: warning
             category: smarthome
           annotations:
             summary: "Mosquitto receives no messages"
-            description: "The broker has received less than one publish per minute for 10 minutes (normal is about 100). Clients may be connected but silent, for example after an ACL change that denies publishes."
+            description: "The broker has received less than 60 publishes per minute for 15 minutes (normal is about 240, never below ~200 since ACLs went live). Clients may be connected but silent, for example after an ACL change that denies publishes."
 
         - alert: MosquittoMessagesDropped
           expr: >-
@@ -312,14 +313,14 @@ spec:
 
         - alert: MosquittoConnectionChurn
           expr: >-
-            broker_load_connections_5min > 20
+            broker_load_connections_5min > 5
           for: 10m
           labels:
             severity: warning
             category: smarthome
           annotations:
             summary: "MQTT clients are reconnecting constantly"
-            description: "More than 20 new connections per minute for 10 minutes (normal is about 2). A client is in a reconnect loop, or the network between the IoT VLAN and the broker is unstable."
+            description: "More than 5 new connections per minute for 10 minutes (normal is about 0.3, worst burst seen 4). A client is in a reconnect loop, or the network between the IoT VLAN and the broker is unstable."
 
     # ─────────────────────────────────────────────────────────────────────────
     # Node temperature (node-exporter hwmon). Thresholds sit ~5 °C above the worst 7-day
