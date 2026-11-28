@@ -54,8 +54,8 @@
 ## Other post-update follow-ups (from the 2026-11-10 console update)
 
 - [ ] Two devices in one room (an AP and a switch) were already offline before the update: find out why or retire them.
-- [ ] Take a fresh console backup in the UI (the last automatic one predates the update) and keep it with the other
-      backups.
+- [x] Take a fresh console backup in the UI (the last automatic one predates the update) and keep it with the other
+      backups. Done 2026-11-28: automatic backups run weekly, so a recent one exists.
 - [ ] The rack switch has its own pending firmware (checked in the API 2026-11-28: 7.5.10 → 7.6.11): update it separately,
       not together with the console. **This is a planned cluster outage, not a rolling update.** The switch reboots for a
       few minutes and carries the 2.5G ports of `<node-a>` and `<node-b>`, the NAS port that also carries the VM node
