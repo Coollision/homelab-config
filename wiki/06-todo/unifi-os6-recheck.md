@@ -94,4 +94,4 @@
       5 GHz airtime stays near the post-fix level (about 22%, not the old ~89%).
 - [x] **If nothing changed:** keep the watchdog and note the re-check date in the IPTV page (done 2026-11-20).
 - [x] **Nice to have:** durable record of the watchdog's re-applies. Done 2026-11-28 without touching the gateway for it: the gateway syslog already reaches Loki (90 days), and the heartbeat to Home Assistant was replaced by Grafana alerts (see [IPTV](../01-platform/iptv.md#keeping-it-on-the-watchdog)).
-- [ ] Home Assistant leftovers of the removed watchdog automation (2026-11-28): the helpers `input_datetime.infra_netwerk_tv_multicast_heartbeat` and `input_boolean.infra_netwerk_tv_multicast_alarm` are unused by it now. Delete them once a full reference search (the MCP search timed out on 35 automations) shows no other consumer, and drop the automation's doc page in HA's own config repo.
+- [x] Home Assistant leftovers of the removed watchdog automation: Done 2026-11-28, both helpers deleted after a full reference search found no other consumer. Left: drop the automation's doc page in HA's own config repo.
