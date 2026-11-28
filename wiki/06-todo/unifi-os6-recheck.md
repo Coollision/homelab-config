@@ -87,10 +87,11 @@
 - [x] **Check 2, did UniFi add a native option?** **No (2026-11-20):** no multicast-to-unicast or IPTV key in the settings API, and the 11.0.x notes only mention IGMP snooping validation. Look for a multicast-to-unicast or IPTV/multicast-enhancement
       setting for the TV network or the mesh radios in the new release. If it exists and is persistent, it can replace
       the watchdog (then run its `uninstall.sh`).
-- [ ] **Check 3 (still open: no reprovision since 2026-11-10), does the flag survive a reprovision by itself?** Compare the watchdog's re-apply counter before
+- [ ] **Check 3 (still open: no reprovision since 2026-11-10), does the flag survive a reprovision by itself?** Compare the number of `re-enabled mcast_to_unicast` lines in Loki (see IPTV page) before
       and after the next natural reprovision. Do **not** disable the watchdog to test this: a stuttering TV is the
       failure mode.
 - [ ] **Pass criteria for removal:** native setting found, bedroom decoder holds live TV for a full evening, mesh
       5 GHz airtime stays near the post-fix level (about 22%, not the old ~89%).
 - [x] **If nothing changed:** keep the watchdog and note the re-check date in the IPTV page (done 2026-11-20).
-- [ ] **Nice to have:** the watchdog only logs re-applies to syslog, which rotates. Append timestamped lines to a file under its `/data/custom` dir so check 3 has a durable record.
+- [x] **Nice to have:** durable record of the watchdog's re-applies. Done 2026-11-28 without touching the gateway for it: the gateway syslog already reaches Loki (90 days), and the heartbeat to Home Assistant was replaced by Grafana alerts (see [IPTV](../01-platform/iptv.md#keeping-it-on-the-watchdog)).
+- [ ] Home Assistant leftovers of the removed watchdog automation (2026-11-28): the helpers `input_datetime.infra_netwerk_tv_multicast_heartbeat` and `input_boolean.infra_netwerk_tv_multicast_alarm` are unused by it now. Delete them once a full reference search (the MCP search timed out on 35 automations) shows no other consumer, and drop the automation's doc page in HA's own config repo.

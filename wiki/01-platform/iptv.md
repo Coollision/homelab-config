@@ -63,7 +63,6 @@ Rollback for the zone: move the TV network back into the LAN ("Internal") zone.
 - **Google Cast** (decoder as media player — TTS works but *takes over the screen*, see the
   overlay plan in HA's own docs) and **Android TV Remote** (power, keys, apps; pairing needs a
   code from the TV screen).
-- `automation.infra_network_tv_multicast_watchdog` — the dead man's switch described below.
 - Some decoder telemetry endpoints are blocked globally in Technitium (ISP log-shipping and
   Firebase logging); the big trackers were already caught by the general blocklists.
 
@@ -104,19 +103,16 @@ watchdog from `/data` (which survives firmware updates):
 
 | File (`/data/custom/tv-m2u/` on the UDM) | Role |
 |---|---|
-| `tv-m2u.sh` | Every minute: turn `mcast_to_unicast` on for every port of the TV bridge if it's off; log it; POST a heartbeat to an HA webhook every 5 min (and immediately after a re-apply) |
+| `tv-m2u.sh` | Every minute: turn `mcast_to_unicast` on for every port of the TV bridge if it's off; log every re-apply with `logger -t tv-m2u` (no heartbeat, no Home Assistant involved) |
 | `tv-m2u.service` / `tv-m2u.timer` | systemd oneshot + 1-minute timer (copied into `/etc/systemd/system`) |
 | `install.sh` | Re-installs the units — **run after a UniFi OS firmware update** |
 | `uninstall.sh` | Removes the watchdog and turns the flag off again |
 
-Home Assistant (`automation.infra_network_tv_multicast_watchdog`) records each heartbeat in an
-`input_datetime`. **No heartbeat for 20 minutes** (typically: the systemd units vanished with a
-firmware update) → a persistent **Spook repair** with the one-line fix; the existing
-Spook-repair notifier pushes exactly once. Self-repairs after a reprovision are normal and only
-go to the logbook. Full details in HA's `docs/automations/infra_network_tv_multicast_watchdog.md`.
-
-A second, independent check runs as Grafana alerts (`system/monitoring/monitoring/grafana-alerts/log-alerts.yaml`),
-because the gateway forwards its syslog to Loki and the timer's own lines are a heartbeat:
+Monitoring lives in Grafana, not Home Assistant (since 2026-11-28; the old HA dead man's switch with its webhook, heartbeat
+and Spook repair was removed). The gateway forwards its syslog to Loki, so the timer's own systemd lines are the heartbeat
+and every re-apply is a log line that stays searchable for 90 days
+(`scripts/loki-logs.sh raw '{job="syslog"} |= "re-enabled mcast_to_unicast"' --since 29d`). Self-repairs after a reprovision
+are normal and only show up in the logs. The alerts (`system/monitoring/monitoring/grafana-alerts/log-alerts.yaml`):
 
 | Alert | Fires when |
 |---|---|
@@ -153,7 +149,7 @@ settings API or the 11.0.x release notes. Keep the watchdog. See the [TODO](../0
 
 - **New decoder:** cable it to a port with native VLAN 120 → give it a fixed IP → add it to the
   "Proximus decoders" IP group. Casting/HA rules apply automatically.
-- **After a UniFi OS firmware update:** if HA shows the "watchdog meldt zich niet meer" repair,
+- **After a UniFi OS firmware update:** if the Grafana alert `TV watchdog silent` fires,
   SSH to the UDM and run `sh /data/custom/tv-m2u/install.sh`.
 - **Live TV stutters somewhere:** (1) is the decoder getting *multicast*? (switch port counters:
   hundreds of multicast frames/s, not a few) — if not, check WAN2/IGMP proxy; (2) is that path
