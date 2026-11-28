@@ -261,3 +261,108 @@ groups:
         annotations:
           summary: '{{ $labels.namespace }}/{{ $labels.app }} is spamming logs'
           description: '{{ $labels.namespace }}/{{ $labels.app }} wrote {{ $values.C }} log lines in 15 minutes — over 40k and at least 4x the same window yesterday ({{ $values.D }}). Likely a crash-loop or a debug flag left on; it also fills Loki.'
+      # TV multicast-to-unicast watchdog on the UniFi gateway (see wiki/01-platform/iptv.md). The gateway forwards its
+      # syslog to Loki, so the systemd timer's own lines are the heartbeat: no Home Assistant webhook needed.
+      - uid: tv-m2u-watchdog-silent
+        title: TV watchdog silent
+        condition: E
+        data:
+          - refId: A
+            datasourceUid: P8E80F9AEF21F6940
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              datasource: {type: loki, uid: P8E80F9AEF21F6940}
+              editorMode: code
+              expr: 'sum(count_over_time({job="syslog"} |= `tv-m2u.service` [10m])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: P8E80F9AEF21F6940
+            relativeTimeRange: {from: 600, to: 0}
+            model:
+              datasource: {type: loki, uid: P8E80F9AEF21F6940}
+              editorMode: code
+              expr: 'sum(count_over_time({job="syslog"} [10m])) or vector(0)'
+              queryType: instant
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+              refId: C
+          - refId: D
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              type: reduce
+              expression: B
+              reducer: last
+              settings: {mode: dropNN}
+              refId: D
+          - refId: E
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              type: math
+              expression: '$C < 1 && $D > 0'
+              refId: E
+        noDataState: OK
+        execErrState: KeepLast
+        for: 5m
+        isPaused: false
+        labels:
+          severity: warning
+          category: network
+        annotations:
+          summary: 'TV multicast watchdog is not running on the gateway'
+          description: 'No tv-m2u.service lines from the gateway for 10 minutes while other syslog still arrives. The systemd units are probably gone after a UniFi OS firmware update: run `sh /data/custom/tv-m2u/install.sh` on the gateway. Until then the bedroom TV may stutter after the next reprovision.'
+      - uid: tv-m2u-watchdog-flapping
+        title: TV watchdog re-applying repeatedly
+        condition: C
+        data:
+          - refId: A
+            datasourceUid: P8E80F9AEF21F6940
+            relativeTimeRange: {from: 3600, to: 0}
+            model:
+              datasource: {type: loki, uid: P8E80F9AEF21F6940}
+              editorMode: code
+              expr: 'sum(count_over_time({job="syslog"} |= `tv-m2u` |= `re-enabled mcast_to_unicast` [1h])) or vector(0)'
+              queryType: instant
+              refId: A
+          - refId: B
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              type: reduce
+              expression: A
+              reducer: last
+              settings: {mode: dropNN}
+              refId: B
+          - refId: C
+            datasourceUid: __expr__
+            relativeTimeRange: {from: 0, to: 0}
+            model:
+              datasource: {type: __expr__, uid: __expr__}
+              type: threshold
+              expression: B
+              conditions:
+                - evaluator: {type: gt, params: [5]}
+              refId: C
+        noDataState: OK
+        execErrState: KeepLast
+        for: 0s
+        isPaused: false
+        labels:
+          severity: warning
+          category: network
+        annotations:
+          summary: 'The gateway keeps resetting multicast-to-unicast'
+          description: '{{ $values.B }} re-applies in the last hour (one reprovision is 2, so this is 3 or more in an hour). Something keeps reprovisioning the gateway or the TV bridge, and the TV may stutter in between. Look at the UniFi events and at the tv-m2u lines in Loki.'

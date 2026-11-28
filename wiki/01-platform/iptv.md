@@ -115,6 +115,14 @@ firmware update) → a persistent **Spook repair** with the one-line fix; the ex
 Spook-repair notifier pushes exactly once. Self-repairs after a reprovision are normal and only
 go to the logbook. Full details in HA's `docs/automations/infra_network_tv_multicast_watchdog.md`.
 
+A second, independent check runs as Grafana alerts (`system/monitoring/monitoring/grafana-alerts/log-alerts.yaml`),
+because the gateway forwards its syslog to Loki and the timer's own lines are a heartbeat:
+
+| Alert | Fires when |
+|---|---|
+| `TV watchdog silent` | No `tv-m2u.service` lines in Loki for 10 min (plus 5 min `for`) while other gateway syslog still arrives: the units are probably gone, run `install.sh` |
+| `TV watchdog re-applying repeatedly` | More than 5 "re-enabled mcast_to_unicast" lines in an hour (one reprovision is 2): something keeps reprovisioning the gateway or TV bridge |
+
 **Re-checked 2026-11-20 (after UniFi OS 6 / Network 11):** the watchdog survived the update (units re-installed, one
 self-repair of both ports within a minute of the reprovision), and no native multicast-to-unicast option exists in the
 settings API or the 11.0.x release notes. Keep the watchdog. See the [TODO](../06-todo/unifi-os6-recheck.md).
