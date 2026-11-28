@@ -124,3 +124,46 @@ free route to Dutch and Flemish content that general indexers rarely carry.
   - A dedicated API user `prowlarr`: Spotweb refuses the API for its built-in admin user, and a new user needs the
     anonymous/authenticated/trusted groups (2, 3 and 4) for search to work. Prowlarr uses it as a generic Newznab
     indexer (URL `http://spotweb-service.arr-stack.svc.cluster.local`, API path `/api`).
+
+## Download clients (SABnzbd + qBittorrent) {#download-clients}
+
+Trial deployment from the `tests` branch (`tests/arr-stack/sabnzbd`, `tests/arr-stack/qbittorrent`), replacing Synology
+Download Station, which cannot unpack or handle passworded Usenet sets (RAR sets were left unextracted, so Sonarr/Radarr
+could not import them). Both run as linuxserver images (`PUID/PGID 1000`, no `securityContext`), internal ingress only,
+a 1Gi Longhorn config volume each, and mount the same `arr-stack-downloads` claim at `/data/downloads` as the arrs, so
+**no remote path mappings** are needed.
+
+| App | Service | Folders on the downloads share |
+|---|---|---|
+| SABnzbd (Usenet, Eweka over SSL) | `sabnzbd-service:8080` | `usenet/incomplete`, `usenet/complete/{tv,movies,music}` |
+| qBittorrent | `qbittorrent-service:8080` | `torrents/incomplete`, `torrents/{tv,movies,music}` |
+
+Sonarr, Radarr, Lidarr and Prowlarr each have both as download clients (priority 1, *Remove Completed* and *Remove
+Failed* on). The Download Station clients stay enabled at priority 25 only until their last queue entries are done, then
+they are disabled and the Download Station remote path mapping is deleted.
+
+### First-boot bootstrap (done once, via `kubectl exec`, nothing in git)
+
+- **SABnzbd**: the API key is read inside the pod; settings go through `/api?mode=set_config` from `localhost` (not by
+  editing `sabnzbd.ini`, SABnzbd rewrites it). `host_whitelist` must contain `sabnzbd-service`,
+  `sabnzbd-service.arr-stack.svc.cluster.local` and the ingress host, otherwise the arrs get *Hostname verification
+  failed*. The Eweka login is sent on stdin (never as an argument). UI login, password and API key are in Vault
+  `kv/workload/arr-stack/sabnzbd`.
+- **Safety** (fail closed, the flow is automatic): unwanted-extension blacklist (`exe, scr, bat, cmd, com, lnk, vbs, js,
+  msi, ps1, ...`) with action *abort*, encrypted RARs *abort* (`pause_on_pwrar=2`), hopeless jobs fail, samples ignored,
+  deobfuscation on, history kept 7 days, `download_free`/`complete_free` 300G.
+- **qBittorrent**: the linuxserver image prints a temporary WebUI password on every start until one is saved. It is read
+  inside the pod, replaced right away through `/api/v2/app/setPreferences` by a random one stored in Vault
+  `kv/workload/arr-stack/qbittorrent`. Host-header validation is on, so API calls from inside the pod must send a
+  `Host` and matching `Referer` header (`qbittorrent-service`). Share limits: ratio 1.0 or 1440 min, then **stop**
+  (not remove), max 3 active downloads.
+- Prowlarr's `DownloadClients` table hit the same primary-key sequence bug as its indexers
+  (`known-issues.md#prowlarr-indexer-id-sequence`): `setval` the `DownloadClients_Id_seq` to the table's max id.
+
+### Guard rails for bulk searches
+
+Run only *Missing* searches, in batches (Radarr `MoviesSearch` with explicit ids, Sonarr `EpisodeSearch`), never the
+cutoff-unmet search. `maximumSize` (Settings > Indexers) is 25 GB in Radarr and 10 GB in Sonarr. Skip unreleased
+movies (`isAvailable=false`): they only attract fake releases. Stop if a library volume has under 400 GB free.
+Encrypted Spotnet sets are rejected on purpose; retry such a job by hand in SABnzbd with the password from the spot
+description if it is wanted.
