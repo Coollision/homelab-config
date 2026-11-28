@@ -12,6 +12,11 @@
       namespace and checks the data. No restore has ever been tested (only the disabled `dr-test` chart exists), and
       CNPG has no WAL or logical backups, only Longhorn volume backups to the NAS.
 - [ ] **UniFi Poller → Grafana**: network, client and WAN metrics next to the cluster dashboards.
+      Related, decided 2026-11-28: a **Grafana dashboard from the UniFi syslog in Loki** is welcome (events: roaming and
+      auth per AP, firewall blocks per rule, link changes, gateway memory), but **no new alerts** from it (see the alert
+      policy in `.claude/rules/alerts.md`). To research first: is SNMP worth enabling next to it? SNMP is off on the home
+      console. It would only add per-port counters and device CPU/memory, while UniFi Poller (API) also gives clients,
+      radios and WAN, so compare both before enabling anything.
 - [ ] **Technitium query analytics**: top clients, blocked domains and query trends from the DNS cluster.
 - [ ] **IoT honeypot canary**: a fake IoT host on the IoT VLAN that alerts on any contact.
 - [ ] **BabyBuddy wake-window insights**: derive wake windows from the logged sleep data.

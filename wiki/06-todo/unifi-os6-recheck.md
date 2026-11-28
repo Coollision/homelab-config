@@ -75,6 +75,20 @@
         skips 7.5.15 (the smaller step). Do it together with a maintenance window that is needed anyway. Another switch
         in the house already runs 7.6.11 without trouble.
 
+## Second console: syslog and overlapping routes (found 2026-11-28)
+
+- [ ] **No syslog from the second console reaches Loki.** The sender side is the suspect, not the network: its setting is
+      enabled with the same collector, but only the categories `admin_activity`, `critical`, `device`, `updates` and the
+      port is stored as a string (the home console stores an integer, sends everything and works). A 60 s capture on the
+      home gateway saw zero packets from the remote site; the tunnel, routes and firewall on the home side are fine
+      (VPN zone to Servers is allowed, tens of thousands of packets counted). Next: on the second console re-enter the port,
+      set contents to all, wait 5 min, and look at the tunnel with `tcpdump -i <tunnel> udp port 10555`. If still silent,
+      check from which address it sends (gateway or each device) with SSH on that console.
+- [ ] **Host routes via the OpenVPN client overlap the second site's default LAN.** The home gateway has a few
+      `/32` routes inside that LAN pointing at the OpenVPN client interface, so replies to those hosts (one is a switch of
+      that site) go the wrong way. One-way UDP such as syslog is not affected, but anything needing a reply is. Remove the
+      stale routes or change the overlapping subnet.
+
 ## 2. Is `mcast_to_unicast` still needed, and does the watchdog still work?
 
 - [ ] **Background:** live TV on the bedroom decoder (behind a WiFi mesh hop) only works because the gateway's
