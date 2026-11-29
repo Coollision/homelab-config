@@ -1,4 +1,4 @@
-FROM amazon/aws-cli:2.42.1
+FROM amazon/aws-cli:2.42.5
 WORKDIR /
 ARG TARGETARCH
 COPY dist/manager-linux-${TARGETARCH} /manager
