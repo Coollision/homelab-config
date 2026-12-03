@@ -1,5 +1,11 @@
+{{- /* Name of the workload block in use: "deployment" when set, else "statefulset". Use as
+       `index .Values (include "shared-lib.workloadKey" .)` (keeps value types, unlike a fromYaml round trip). */ -}}
+{{- define "shared-lib.workloadKey" -}}
+{{- if .Values.deployment -}}deployment{{- else -}}statefulset{{- end -}}
+{{- end -}}
+
 {{- define "shared-lib.image" -}}
-  {{- $config := .Values.deployment | default .Values.statefulset -}}
+  {{- $config := index .Values (include "shared-lib.workloadKey" .) -}}
   {{- $i := $config.image -}}
   {{- if $i.digest -}}
     {{- printf "%s@sha256:%s" $i.repository $i.digest -}}
@@ -11,7 +17,7 @@
 {{- end -}}
 
 {{- define "shared-lib.imagePullPolicy" -}}
-{{- $config := .Values.deployment | default .Values.statefulset -}}
+{{- $config := index .Values (include "shared-lib.workloadKey" .) -}}
 {{- $i := $config.image -}}
 {{- $i.imagePullPolicy | default "IfNotPresent" | quote -}}
 {{- end -}}
@@ -42,11 +48,7 @@ env:
 {{- end -}}
 
 {{- define "shared-lib.getPorts" }}
-{{- if .Values.deployment -}}
-{{- .Values.deployment.ports | toYaml -}}
-{{- else -}}
-{{- .Values.statefulset.ports | toYaml -}}
-{{- end -}}
+{{- (index .Values (include "shared-lib.workloadKey" .)).ports | toYaml -}}
 {{- end }}
 
 {{- /* A port value may be a scalar (the port number, protocol TCP) or a map
@@ -65,13 +67,6 @@ env:
 {{- if .Values.podSecurityContext -}}
 securityContext:
   {{- toYaml .Values.podSecurityContext | nindent 2 -}}
-{{- end -}}
-{{- end -}}
-
-{{- define "shared-lib.containerSecurityContext" -}}
-{{- if .Values.securityContext -}}
-securityContext:
-  {{- toYaml .Values.securityContext | nindent 2 -}}
 {{- end -}}
 {{- end -}}
 

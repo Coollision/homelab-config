@@ -1,4 +1,3 @@
-{{- define "shared-lib.multusNetworkNamesCsv" -}}
 {{- /* Multus NetworkAttachmentDefinition Helper Functions
 
 This template set provides flexible Multus secondary network configuration with support for:
@@ -52,11 +51,10 @@ Two rules the scheme depends on:
 Changing a `mac:` costs a new DHCP lease, so the UniFi fixed-IP reservation and client
 alias have to be re-pointed at the new address in the same change.
 */ -}}
+
+{{- define "shared-lib.multusNetworkNamesCsv" -}}
 {{- $names := list -}}
 {{- range $network := .Values.multusNetworks -}}
-{{- if not $network.name -}}
-{{- "multusNetworks entry missing required field: name" | fail -}}
-{{- end -}}
 {{- $names = append $names $network.name -}}
 {{- end -}}
 {{- join ", " $names -}}
@@ -64,9 +62,6 @@ alias have to be re-pointed at the new address in the same change.
 
 {{- define "shared-lib.multusNetworkSelectionElement" -}}
 {{- $network := . -}}
-{{- if not $network.name -}}
-{{- "multusNetworks entry missing required field: name" | fail -}}
-{{- end -}}
 {{- $element := dict "name" $network.name -}}
 {{- if $network.namespace -}}
 {{- $_ := set $element "namespace" $network.namespace -}}
@@ -93,6 +88,9 @@ alias have to be re-pointed at the new address in the same change.
 {{- $attachments := list -}}
 {{- $hasOverrides := false -}}
 {{- range $network := .Values.multusNetworks -}}
+{{- if not $network.name -}}
+{{- "multusNetworks entry missing required field: name" | fail -}}
+{{- end -}}
 {{- if or $network.namespace $network.interface $network.mac $network.ips $network.defaultRoute $network.cniArgs -}}
 {{- $hasOverrides = true -}}
 {{- end -}}
@@ -108,13 +106,10 @@ alias have to be re-pointed at the new address in the same change.
 {{- define "shared-lib.multusNads" -}}
 {{- $root := . -}}
 {{- range $index, $network := .Values.multusNetworks }}
-{{- if not $network.name -}}
-{{- "multusNetworks entry missing required field: name" | fail -}}
-{{- end -}}
 {{- if not $network.parentInterface -}}
 {{- printf "multusNetworks[%d] missing required field: parentInterface" $index | fail -}}
 {{- end -}}
-{{- $ipam := mergeOverwrite (dict "type" (default "dhcp" $network.ipam.type)) ($network.ipam | default dict) -}}
+{{- $ipam := mergeOverwrite (dict "type" (default "dhcp" (default dict $network.ipam).type)) ($network.ipam | default dict) -}}
 {{- if and $network.dhcpHostname $network.dhcpHostnameFromPodName -}}
 {{- printf "multusNetworks[%d] cannot set both dhcpHostname and dhcpHostnameFromPodName" $index | fail -}}
 {{- end -}}

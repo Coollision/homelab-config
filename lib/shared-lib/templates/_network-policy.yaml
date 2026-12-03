@@ -1,0 +1,49 @@
+{{- /* Opt-in NetworkPolicy (see README "networkPolicy"). Rendered only when networkPolicy.enabled. */ -}}
+{{- define "shared-lib.networkPolicy" -}}
+{{- $np := .Values.networkPolicy -}}
+{{- /* Empty ingress/egress lists are omitted on purpose: policyTypes lists both, so omitting = deny-all, and the API server drops empty lists (no permanent OutOfSync). */ -}}
+{{- $ports := include "shared-lib.getPorts" . | fromYaml -}}
+{{- $tp := list -}}
+{{- $inst := list -}}
+{{- range $key, $i := dict "ingress_internal" "traefik-kube-system" "ingress_internal_secure" "traefik-kube-system" "ingress_external_secure" "traefik-external" -}}
+{{- $cfg := index $.Values $key -}}
+{{- if $cfg -}}
+{{- $tp = append $tp (dict "protocol" "TCP" "port" (include "shared-lib.portNumber" (index $ports $cfg.port) | int)) | uniq -}}
+{{- $inst = append $inst $i | uniq -}}
+{{- end -}}
+{{- end -}}
+{{- $allowTraefik := ternary $np.allowTraefik true (hasKey $np "allowTraefik") -}}
+{{- $allowDns := ternary $np.allowDns true (hasKey $np "allowDns") -}}
+{{- $ing := list -}}
+{{- if and $allowTraefik $tp -}}
+{{- $ing = append $ing (dict "from" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchExpressions" (list (dict "key" "app.kubernetes.io/instance" "operator" "In" "values" ($inst | sortAlpha)))))) "ports" $tp) -}}
+{{- end -}}
+{{- range $np.ingress }}{{ $ing = append $ing . }}{{ end -}}
+{{- $eg := list -}}
+{{- if $allowDns -}}
+{{- $eg = append $eg (dict "to" (list (dict "namespaceSelector" (dict "matchLabels" (dict "kubernetes.io/metadata.name" "kube-system")) "podSelector" (dict "matchLabels" (dict "k8s-app" "kube-dns")))) "ports" (list (dict "protocol" "UDP" "port" 53) (dict "protocol" "TCP" "port" 53))) -}}
+{{- end -}}
+{{- range $np.egress }}{{ $eg = append $eg . }}{{ end -}}
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: {{ include "helm.fullname" . }}
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "helm.labels" . | nindent 4 }}
+spec:
+  podSelector:
+    matchLabels:
+      {{- include "helm.selectorLabels" . | nindent 6 }}
+  policyTypes:
+    - Ingress
+    - Egress
+  {{- if $ing }}
+  ingress:
+    {{- toYaml $ing | nindent 4 }}
+  {{- end }}
+  {{- if $eg }}
+  egress:
+    {{- toYaml $eg | nindent 4 }}
+  {{- end }}
+{{- end }}

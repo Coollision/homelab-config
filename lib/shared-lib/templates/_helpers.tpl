@@ -47,15 +47,6 @@ app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}
 
 {{/*
-{{- end }}
-
-{{- end }}
-
-{{/*
-
-{{- end }}
-
-{{/*
 Selector labels
 */}}
 {{- define "helm.selectorLabels" -}}
@@ -64,19 +55,11 @@ app.kubernetes.io/instance: {{ .Release.Name }}
 {{- end }}
 
 
-{{- define "helm.var_dump" -}}
-{{- . | mustToPrettyJson | printf "\nThe JSON output of the dumped var is: \n%s" }}
-{{- end -}}
-
-{{- define "helm.var_dump_fail" -}}
-{{- . | mustToPrettyJson | printf "\nThe JSON output of the dumped var is: \n%s" | fail }}
-{{- end -}}
-
 {{/*
-Affinity helper: supports required/preferred lists for nodeAffinity and podAffinity.
-Example values:
+Affinity helper: `affinity.node`, `affinity.pod` and `affinity.podAnti` (NOT nodeAffinity/podAffinity),
+each with `required` and/or `preferred`. Example values:
 affinity:
-  nodeAffinity:
+  node:
     required:
       - matchExpressions:
           - key: feature.node.kubernetes.io/iot-zigbee-coordinator
@@ -88,8 +71,8 @@ affinity:
           - key: some-key
             operator: In
             values: ["foo"]
-  podAffinity:
-    preferredDuringSchedulingIgnoredDuringExecution:
+  pod:
+    preferred:
       - weight: 100
         podAffinityTerm:
           labelSelector:
@@ -98,6 +81,8 @@ affinity:
                 operator: In
                 values: [homeassistant-db]
           topologyKey: kubernetes.io/hostname
+  podAnti:
+    required: []   # same shape as `pod`; pod/podAnti lists are passed through unchanged
 */}}
 {{- define "shared-lib.affinity" -}}
 {{- $affinity := .Values.affinity | default dict -}}

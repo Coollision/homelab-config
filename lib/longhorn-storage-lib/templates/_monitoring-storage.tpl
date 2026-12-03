@@ -4,19 +4,19 @@
   Renders a Longhorn Volume CR + static PersistentVolume for every entry in
   .Values.storage.
 
-  Global config via .Values.storageConfig (all optional, shown with defaults):
+  Global config via .Values.storageConfig:
 
     storageConfig:
-      prefix:             "monitoring"   # prepended to nameSuffix → volume/PV name
-      longhornNamespace:  "storage"      # namespace the Longhorn Volume CR lives in
-      claimNamespace:     "monitoring"   # namespace used in claimRef (when pvcName set)
+      prefix:             "monitoring"   # REQUIRED. prepended to nameSuffix → volume/PV name
+      claimNamespace:     "monitoring"   # REQUIRED. namespace used in claimRef (rendered when an entry sets pvcName)
+      longhornNamespace:  "storage"      # optional, default "storage": namespace the Longhorn Volume CR lives in
 
   Per-entry fields in .Values.storage[]:
 
     nameSuffix    string    (required) combined with prefix → "<prefix>-<nameSuffix>"
     size          string    (required) e.g. "10Gi"
     replicas      int       default 3 — set 2 for reproducible/non-critical data
-    accessMode    string    default "ReadWriteOnce"
+    accessMode    string    default "ReadWriteOnce"; ReadWriteMany / ReadWriteOncePod map to rwx / rwop on the Volume CR
     backupType    string    default "daily"
     protect       string    default "true"
     recurringJobs []string  optional recurring-job names to label-enable

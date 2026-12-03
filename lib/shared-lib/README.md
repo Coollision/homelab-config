@@ -33,6 +33,7 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `labels` | map | none | Extra labels on every object. |
 | `hostNetwork` | bool | false | `hostNetwork: true`. |
 | `dnsPolicy` | string | unset | Pod dnsPolicy. |
+| `dnsConfig` | map | none | Pod `dnsConfig` passed through as-is (Deployment and StatefulSet). Pair with `dnsPolicy: None` for custom nameservers. |
 | `hostAliases` | list | none | StatefulSet only. |
 | `serviceAccountName` | string | unset | Deployment only. |
 | `automountServiceAccountToken` | bool | `false` | Pods get no API token unless this is true. |
@@ -94,6 +95,61 @@ storage:
 multusNetworks:
   - {name: app-vlan5, interface: net1, parentInterface: vlan5, mac: "02:05:67:9d:64:99"}
 ```
+
+### `networkPolicy` (opt-in default-deny)
+
+| Key | Type | Default | Purpose |
+|---|---|---|---|
+| `enabled` | bool | false | Render one `NetworkPolicy` `<fullname>` selecting the app's pod selector labels. Absent/false = nothing rendered. |
+| `allowDns` | bool | true | Egress UDP+TCP 53 to the CoreDNS pods (`kube-system`, `k8s-app=kube-dns`). A pod selector is required: kube-router evaluates egress after DNAT, so the Service IP does not match. |
+| `allowTraefik` | bool | true | Ingress from Traefik in `kube-system` (`app.kubernetes.io/instance` = `traefik-kube-system` for `ingress_internal*`, `traefik-external` for `ingress_external_secure`) to the TCP port numbers the ingress blocks target. Only when the app has such an ingress. |
+| `ingress` | list | `[]` | Extra standard NetworkPolicy ingress rules, appended verbatim. |
+| `egress` | list | `[]` | Extra standard NetworkPolicy egress rules, appended verbatim. |
+
+`policyTypes` is always Ingress and Egress; without an ingress block and without extras ingress is deny-all
+(`ingress: []`), likewise egress with `allowDns: false` and no extras.
+
+```yaml
+networkPolicy:
+  enabled: true
+  ingress:
+    - from: [{namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: <ns>}}, podSelector: {matchLabels: {app.kubernetes.io/name: <app>}}}]
+      ports: [{protocol: TCP, port: 8080}]
+```
+
+Caveats:
+- With `allowDns: false` the pod has no cluster DNS: combine with `vpnEgress.dns: technitium`. VPN download pods
+  need egress `none` (default-deny plus `allowDns: false`); their traffic leaves over `net1`.
+- In-cluster clients that reach the app through its Service are blocked unless listed under `ingress:` (e.g. the arr apps calling the download clients, homepage widgets). Anything the pod itself must reach on `eth0` needs an `egress:` rule.
+- NetworkPolicy does not apply to the Multus leg (`net1`): it only governs `eth0`. Traffic over `net1` is not filtered.
+- kubelet probes come from the node and are allowed by kube-router; no rule needed.
+- When both internal and external ingress exist, both Traefik instances may reach all targeted ports (one merged rule).
+- Ports are resolved to numbers (NetworkPolicy ports are post-DNAT container ports).
+
+### `vpnEgress` (all pod egress through the VPN-only VLAN)
+
+```yaml
+vpnEgress:
+  mac: 02:60:67:9d:64:71   # only required key
+```
+
+When `vpnEgress.mac` is set the library renders on an adjusted copy of the values: it PREPENDS a
+`multusNetworks` entry (`<fullname>-vlan60`, macvlan/bridge, DHCP, `acceptRa: false`, no `sbr` on purpose)
+and a `vpn-route` init container (keeps the cluster CIDRs on eth0, removes eth0's default route, so a pod
+without a working VPN leg has no way out). The app's own `multusNetworks` / `initContainers` are kept
+after the generated entries. Node affinity for the VLAN trunk label follows from the multus entry.
+
+| Key | Default | Purpose |
+|---|---|---|
+| `mac` | required | MAC of the VPN leg (scheme: top of `_multus.yaml`). |
+| `hostname` | `_stub_<fullname>-vpn` | DHCP hostname. |
+| `parentInterface` | `vlan60` | Parent interface of the macvlan. |
+| `nodeLabelKey` | `vlan60-trunk` | Node label for the auto node affinity. |
+| `interface` | `net1` | Pod interface name. |
+| `image` | `busybox:1.38` | Init container image. |
+| `dns` | `cluster` | `cluster`: no DNS change. `technitium`: `dnsPolicy: None` + `dnsConfig` with the three Technitium IPs (`<secret:kv/data/shared/network~technitium-N-ip>`) and `ndots: 1`. |
+
+`dnsConfig` is also a plain pass-through key (see Workload); with `dns: technitium` it is set by the library.
 
 Removed (unused) in the cleanup: `containerSecurityContext` helper and the ServiceMonitor template.
 

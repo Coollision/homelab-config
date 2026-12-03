@@ -1,6 +1,6 @@
 {{- define "shared-lib.container" -}}
 {{- $root := . -}}
-{{- $config := .Values.deployment | default .Values.statefulset -}}
+{{- $config := index .Values (include "shared-lib.workloadKey" .) -}}
 name: {{ .Chart.Name }}
 image: {{ include "shared-lib.image" . }}
 imagePullPolicy: {{ include "shared-lib.imagePullPolicy" . }}
@@ -38,7 +38,7 @@ ports:
 {{- if .Values.storage }}
 volumeMounts:
   {{- range .Values.storage }}
-  - name: {{ printf "%s-%s" (include "helm.fullname" $root) (default "" .nameSuffix) | trunc 63 | trimSuffix "-" }}
+  - name: {{ include "shared-lib.storage.pvcName" (dict "root" $root "storage" .) }}
     mountPath: {{ .mountPath }}
     {{- with .subPath }}
     subPath: {{ . }}

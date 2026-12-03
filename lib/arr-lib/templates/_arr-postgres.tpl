@@ -1,3 +1,37 @@
+{{- /* Shared Postgres connection env (POSTGRES_USER/PASSWORD/HOST/PORT/MAIN_DB/LOG_DB) of both init containers. Emitted at column 0. */ -}}
+{{- define "arr-lib.pgEnv" -}}
+- name: POSTGRES_USER
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
+      key: {{ required "arrXmlPostgres.userKey is required" .Values.arrXmlPostgres.userKey }}
+- name: POSTGRES_PASSWORD
+  valueFrom:
+    secretKeyRef:
+      name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
+      key: {{ required "arrXmlPostgres.passwordKey is required" .Values.arrXmlPostgres.passwordKey }}
+- name: POSTGRES_HOST
+  valueFrom:
+    configMapKeyRef:
+      name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
+      key: {{ .Values.arrXmlPostgres.hostKey | default "host" }}
+- name: POSTGRES_PORT
+  valueFrom:
+    configMapKeyRef:
+      name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
+      key: {{ .Values.arrXmlPostgres.portKey | default "port" }}
+- name: POSTGRES_MAIN_DB
+  valueFrom:
+    configMapKeyRef:
+      name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
+      key: {{ required "arrXmlPostgres.mainDbKey is required" .Values.arrXmlPostgres.mainDbKey }}
+- name: POSTGRES_LOG_DB
+  valueFrom:
+    configMapKeyRef:
+      name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
+      key: {{ required "arrXmlPostgres.logDbKey is required" .Values.arrXmlPostgres.logDbKey }}
+{{- end -}}
+
 {{- define "arr-lib.arrPostgresInitContainer" -}}
 - name: {{ include "helm.fullname" . }}-wait-postgres
   image: {{ .Values.arrXmlPostgres.waitImage | default "postgres:16-alpine" }}
@@ -34,36 +68,7 @@
       wait_for_db "$POSTGRES_MAIN_DB"
       wait_for_db "$POSTGRES_LOG_DB"
   env:
-    - name: POSTGRES_USER
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-          key: {{ required "arrXmlPostgres.userKey is required" .Values.arrXmlPostgres.userKey }}
-    - name: POSTGRES_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-          key: {{ required "arrXmlPostgres.passwordKey is required" .Values.arrXmlPostgres.passwordKey }}
-    - name: POSTGRES_HOST
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ .Values.arrXmlPostgres.hostKey | default "host" }}
-    - name: POSTGRES_PORT
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ .Values.arrXmlPostgres.portKey | default "port" }}
-    - name: POSTGRES_MAIN_DB
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ required "arrXmlPostgres.mainDbKey is required" .Values.arrXmlPostgres.mainDbKey }}
-    - name: POSTGRES_LOG_DB
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ required "arrXmlPostgres.logDbKey is required" .Values.arrXmlPostgres.logDbKey }}
+    {{- include "arr-lib.pgEnv" . | nindent 4 }}
 - name: {{ include "helm.fullname" . }}-postgres-config
   image: {{ .Values.arrXmlPostgres.image | default (include "shared-lib.image" .) }}
   imagePullPolicy: {{ .Values.arrXmlPostgres.imagePullPolicy | default (include "shared-lib.imagePullPolicy" . | trimAll "\"") }}
@@ -107,36 +112,7 @@
       if [ -n "${API_KEY:-}" ]; then upsert ApiKey "$API_KEY"; fi
       {{- end }}
   env:
-    - name: POSTGRES_USER
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-          key: {{ required "arrXmlPostgres.userKey is required" .Values.arrXmlPostgres.userKey }}
-    - name: POSTGRES_PASSWORD
-      valueFrom:
-        secretKeyRef:
-          name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-          key: {{ required "arrXmlPostgres.passwordKey is required" .Values.arrXmlPostgres.passwordKey }}
-    - name: POSTGRES_HOST
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ .Values.arrXmlPostgres.hostKey | default "host" }}
-    - name: POSTGRES_PORT
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ .Values.arrXmlPostgres.portKey | default "port" }}
-    - name: POSTGRES_MAIN_DB
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ required "arrXmlPostgres.mainDbKey is required" .Values.arrXmlPostgres.mainDbKey }}
-    - name: POSTGRES_LOG_DB
-      valueFrom:
-        configMapKeyRef:
-          name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-          key: {{ required "arrXmlPostgres.logDbKey is required" .Values.arrXmlPostgres.logDbKey }}
+    {{- include "arr-lib.pgEnv" . | nindent 4 }}
     {{- if .Values.arrXmlPostgres.apiKeyKey }}
     - name: API_KEY
       valueFrom:

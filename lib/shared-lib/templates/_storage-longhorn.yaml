@@ -34,7 +34,7 @@
 
 {{/* ── Longhorn: Volume CR + static PV + PVC ── */}}
 {{- define "shared-lib.longhorn" }}
-{{- $pvcName    := include "shared-lib.storage.pvcName" (dict "root" .root "storage" .storage "Release" .root.Release) -}}
+{{- $pvcName    := include "shared-lib.storage.pvcName" . -}}
 {{- $volumeName := .storage.volumeName | default $pvcName -}}
 {{- $volNs := "storage" -}}
 {{- $sc := .storage.storageClass | default "longhorn" -}}

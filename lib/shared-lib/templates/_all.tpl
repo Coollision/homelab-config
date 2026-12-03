@@ -2,11 +2,25 @@
 Main entrypoint for the shared library chart. It will render all underlying templates based on the provided values.
 */}}
 
-{{- define "shared-lib.var_dump" -}}
-{{- . | mustToPrettyJson | printf "\nThe JSON output of the dumped var is: \n%s" | fail }}
-{{- end -}}
-
 {{- define "shared-lib.all" -}}
+{{- if and (hasKey .Values "vpnEgress") .Values.vpnEgress (not (kindIs "map" .Values.vpnEgress)) }}
+{{- fail "vpnEgress must be a map (e.g. vpnEgress: {mac: \"02:60:67:9d:64:XX\"})" }}
+{{- end }}
+{{- if and (kindIs "map" .Values.vpnEgress) .Values.vpnEgress (not .Values.vpnEgress.mac) }}
+{{- fail "vpnEgress.mac is required (refusing to render a pod without the VPN leg)" }}
+{{- end }}
+{{- if (default dict .Values.vpnEgress).mac }}
+{{- $ctx := deepCopy . -}}
+{{- $vals := deepCopy .Values -}}
+{{- include "shared-lib.vpnEgress.apply" (dict "root" . "values" $vals) -}}
+{{- $_ := set $ctx "Values" $vals -}}
+{{ include "shared-lib.render" $ctx }}
+{{- else }}
+{{ include "shared-lib.render" . }}
+{{- end }}
+{{- end }}
+
+{{- define "shared-lib.render" -}}
 {{- if .Values.secrets }}
 {{ include "shared-lib.secrets" . }}
 ---
@@ -42,9 +56,12 @@ Main entrypoint for the shared library chart. It will render all underlying temp
 ---
 {{ include "shared-lib.ingress_external_secure" . }}
 {{- end }}
-{{- if .Values.servicemonitor }}
+{{- if and .Values.networkPolicy (not (kindIs "map" .Values.networkPolicy)) }}
+{{- fail "networkPolicy must be a map (e.g. networkPolicy: {enabled: true})" }}
+{{- end }}
+{{- if (default dict .Values.networkPolicy).enabled }}
 ---
-{{ include "shared-lib.servicemonitor" . }}
+{{ include "shared-lib.networkPolicy" . }}
 {{- end }}
 {{- if .Values.multusNetworks }}
 ---
