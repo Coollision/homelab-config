@@ -117,6 +117,20 @@ sidecars:
         cpu: 1000m
         memory: 512Mi
 
+# Mini nodes only (Intel N100, AVX2): n8n 3.x's PDF text extraction (pdf-parse -> @napi-rs/canvas) dies with SIGILL
+# (exit 132) and takes the whole n8n process down on the Pi 4 (arm64) and on the AVX-less VM node.
+# Hit by the tariff-card workflows on 2026-12-02/03; verified fine on both mini nodes.
+affinity:
+  node:
+    required:
+      - matchExpressions:
+          - key: kubernetes.io/arch
+            operator: In
+            values: [amd64]
+          - key: type
+            operator: In
+            values: ["mini"]
+
 resources:
   requests:
     cpu: 100m
