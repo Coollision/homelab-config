@@ -63,6 +63,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **music-intake** | Tags and files finished slskd downloads into the music library | job-state PVC + downloads/music NFS | SQLite |
 | **Prefetcharr** | Pre-fetches upcoming episodes based on viewing progress | — (no Service, outbound-only) | — |
 | **Spotweb** | Spotnet index (Dutch and Flemish Usenet releases), exposes a Newznab API | none (stateless) | native Postgres (own DB and role) |
+| **spotnet-proxy** | Newznab title normaliser between Prowlarr and Spotweb (test deployment) | none (stateless, script in a ConfigMap) | — |
 
 ## The shared Postgres — `service-db-cnpg` {#the-shared-postgres-service-db-cnpg}
 
@@ -182,3 +183,22 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Spotnet proxy (title normaliser) {#spotnet-proxy}
+
+`tests/arr-stack/spotnet-proxy` (test deployment) is a small stateless Python proxy placed between Prowlarr and
+Spotweb. Spotnet release names don't follow scene naming, so Sonarr/Radarr can't match them. The proxy forwards every
+request to Spotweb and rewrites the `<title>` of search results: alias to canonical series title,
+"Seizoen N" to `SNN`, "E01t/mE07" to `E01-E07`, and "NL Gesproken" to `DUTCH`. On the request side it converts
+`t=tvsearch` to `t=search` (Spotweb finds nothing for Spotnet releases with `tvsearch`), drops the season/episode/id
+filters and swaps the show name in `q` for the show's `search` term. Downloads and everything else pass
+through, and if Spotweb is down the proxy answers 502 rather than partial data.
+
+- **No image to build.** The script runs on the stock `python` alpine image and lives in a ConfigMap together with
+  `aliases.json`.
+- **Automatic aliases.** The proxy reads Sonarr's series list (title and alternate titles, through the Sonarr API
+  key from Vault) every 10 minutes and builds the alias rules from it. Connector words (and/en/&/+), punctuation and
+  a trailing year are ignored when matching. If Sonarr is unreachable it keeps the last rules.
+- **Adding a show.** New shows in Sonarr are picked up automatically. `aliases.json` in the chart's `values.yaml`
+  only holds manual overrides (canonical title, its alias spellings and a `search` term that Spotnet titles
+  contain) and is checked before the automatic rules.
