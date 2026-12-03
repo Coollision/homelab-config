@@ -307,7 +307,7 @@ Keep new entries inside it:
 
 | Prefix | Scope | Form |
 |---|---|---|
-| `_stub_` | Multus pod interfaces | `_stub_<workload>-<iot\|lan>`, verbatim from `dhcpHostname` |
+| `_stub_` | Multus pod interfaces | `_stub_<workload>-<iot\|lan\|vpn>`, verbatim from `dhcpHostname` (`vpn` = the VPN-only VLAN; the two DNS stubs are the unsuffixed `_stub_technitium-primary/-secondary` exception) |
 | `_` | cluster nodes and infra hosts | `_<Hostname>`, capitalised |
 | `Z_` | IoT / smart-home devices | `Z_<domain>.<room>.<detail>`, lowercase, dot-separated |
 | *(none)* | people's devices, AV, misc | free text, `<Type> <Person>` |

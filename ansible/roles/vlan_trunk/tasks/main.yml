@@ -259,7 +259,10 @@
     set -e
     name={{ item.interface_name }}
     if nmcli -g NAME connection show | grep -qx "$name"; then
-      cur=$(nmcli -g vlan.id,vlan.parent,ipv4.method,ipv6.method connection show "$name" | tr '\n' ' ')
+      # paste (not tr) so there is no trailing space: otherwise cur never equals want and every run
+      # deletes + re-adds the connection, which recreates the VLAN device and silently kills the
+      # macvlan legs of every pod on the node.
+      cur=$(nmcli -g vlan.id,vlan.parent,ipv4.method,ipv6.method connection show "$name" | paste -sd' ' -)
       want="{{ item.id }} {{ item.parent_interface }} disabled {{ 'ignore' if (vlan_trunk_host_ipv6 | bool) else 'disabled' }}"
       [ "$cur" = "$want" ] && { echo unchanged; exit 0; }
       nmcli connection delete "$name"

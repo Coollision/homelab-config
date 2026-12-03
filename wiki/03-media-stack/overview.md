@@ -142,6 +142,11 @@ Sonarr, Radarr, Lidarr and Prowlarr each have both as download clients (priority
 Failed* on). The Download Station clients stay enabled at priority 25 only until their last queue entries are done, then
 they are disabled and the Download Station remote path mapping is deleted.
 
+**Egress through the VPN.** The three download clients (qBittorrent, SABnzbd and slskd) have a second network leg on the
+VPN-only VLAN and send their internet traffic through the VPN client on the gateway, see
+[VPN-only VLAN](../01-platform/networking.md#vpn-only-vlan). They stay reachable for the arrs over the normal pod network.
+Inbound is not possible, so seeding and sharing are passive-only. Check that the Usenet provider accepts the VPN exit IP.
+
 ### First-boot bootstrap (done once, via `kubectl exec`, nothing in git)
 
 - **SABnzbd**: the API key is read inside the pod; settings go through `/api?mode=set_config` from `localhost` (not by
@@ -167,3 +172,13 @@ cutoff-unmet search. `maximumSize` (Settings > Indexers) is 25 GB in Radarr and 
 movies (`isAvailable=false`): they only attract fake releases. Stop if a library volume has under 400 GB free.
 Encrypted Spotnet sets are rejected on purpose; retry such a job by hand in SABnzbd with the password from the spot
 description if it is wanted.
+
+**Prefer smaller files at equal quality.** The quality size limits (MB per minute, preferred / max) were lowered so
+the smaller release wins when quality is equal. Radarr: 2160p (HDTV/WEBRip/WEBDL/Bluray) 40 / 80, 1080p 25 / 60.
+Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. In Radarr profile
+"download until 2160p - original lang" the x265 (HEVC) custom format scores +150, and four size formats
+(resolution AND size, both required) steer upgrades: "Size: Compact 2160p" (1-8 GB) and "Size: Compact 1080p"
+(1-3.5 GB) score +100, "Size: Oversized 2160p" (>= 12 GB) and "Size: Oversized 1080p" (>= 7 GB) score -100. The
+profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
+(`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
+database restore.

@@ -32,9 +32,10 @@ stable; neither is optional on a new attachment.
                    <app>  = one id per workload, SHARED across its VLANs
                             61 mdns-reflector  63 matter-server  64 thread-border-router
                             65 homeassistant   66 esphome  67 music-assistant  68 smb-announcer
+                            69 qbittorrent  70 sabnzbd  71 slskd   (VLAN 60, the VPN-only VLAN)
                  The DNS cluster predates this and uses its own 02:53:00:00:00:<n>.
 
-  dhcpHostname:  _stub_<workload>-<iot|lan>   sent as DHCP option 12 (host-name)
+  dhcpHostname:  _stub_<workload>-<iot|lan|vpn>   sent as DHCP option 12 (host-name)
 
 Two rules the scheme depends on:
 

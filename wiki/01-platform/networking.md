@@ -83,6 +83,7 @@ ClusterIPs and the API won't let a primary's advertised IP change after init.
 | 5 | Intern | Home Assistant, matter-server (2nd leg), thread-border-router (2nd leg, mDNS only), mdns-reflector |
 | 30 | Servers | Technitium DNS cluster, Mosquitto's LoadBalancer IP |
 | 40 | IoT | matter-server (primary), thread-border-router (primary/Thread backbone), mdns-reflector, ESPHome |
+| 60 | VPN-only | qBittorrent, SABnzbd, slskd (one MACVLAN leg each); the gateway routes the whole VLAN through the VPN client, see [VPN-only VLAN](#vpn-only-vlan) |
 | 120 | TV | Proximus TV decoders (routed, own firewall zone, IGMP proxy via a 2nd WAN) — not cluster-related, see [Routed IPTV](iptv.md) |
 
 The **mdns-reflector** (`workload/smarthome/mdns-reflector`) exists purely to bridge
@@ -211,3 +212,23 @@ previous firmware and restoring the console backup. That is why step 2 is not op
   discovery are fundamentally L2 protocols; an overlay network (Flannel) can't participate
   in VLAN-scoped multicast the way a MACVLAN leg — a real, VLAN-tagged NIC as far as the
   switch is concerned — can.
+
+## VPN-only VLAN (VLAN 60) {#vpn-only-vlan}
+
+A dedicated VLAN whose whole subnet the UniFi gateway routes through a WireGuard VPN client (policy-based route with
+Kill Switch). The download clients (`qbittorrent`, `sabnzbd`, `slskd`) get a MACVLAN leg on it (`multusNetworks`,
+parent `vlan60`, node label `vlan60-trunk=true` on every node that carries the VLAN trunk) so their internet traffic
+never shows the home address.
+
+- **Firewall:** its own custom zone. Out of it only DNS to the resolvers and the internet are allowed; Gateway, Servers,
+  Internal, IoT and TV are blocked, IPv6 is blocked, and DoT/DoQ plus public resolvers are blocked like on the other VLANs.
+  The per-VLAN DNS redirect also exists for it. Use `<vpn-vlan-subnet>` in docs; the real values live in the UniFi config.
+- **Pod routing:** no `sbr`. The DHCP lease installs the VLAN default route on `net1`; an init container (`vpn-route`,
+  `NET_ADMIN`) keeps the pod and service ranges on `eth0` and removes `eth0`'s default route. A pod without a working
+  VLAN leg therefore has no way out (fails closed). The downloads share is mounted by the kubelet, so it needs no pod route.
+- **Limits:** inbound is not possible (no port forwarding at the provider), so torrent seeding and Soulseek sharing are
+  passive-only. DNS lookups still go through the cluster resolver and leave via the home connection (names only).
+- **Operational rule:** the gateway fails **open** if the VPN client is disabled or deleted (the route and its marks are
+  removed and the VLAN uses the normal WAN). Scale the three pods to 0 before touching the VPN client.
+- **Node role gotcha:** on NetworkManager-managed nodes the `vlan_trunk` role used to delete and re-add the VLAN
+  connections on every run, killing the macvlan legs of the pods on that node; fixed by comparing without a trailing space.
