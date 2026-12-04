@@ -1,5 +1,9 @@
 fullnameOverride: opencloud
 
+# This chart reads its own `nfsVariants` key in templates/nfs-variants.yaml, which the library's unknown-key guard
+# would reject; the guard is switched off for this chart only.
+allowUnknownValues: true
+
 # Pilot (tests branch). Internal ingress only (no ingress_external_secure). The <domain> host gets the
 # wildcard cert; a <local> host would serve Traefik's self-signed default, which the clients reject.
 statefulset:
