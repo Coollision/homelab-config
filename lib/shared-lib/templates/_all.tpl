@@ -38,6 +38,7 @@ Main entrypoint for the shared library chart. It will render all underlying temp
 {{- end -}}
 
 {{- define "shared-lib.render" -}}
+{{- include "shared-lib.validateValues" . -}}
 {{- if .Values.secrets }}
 {{ include "shared-lib.secrets" . }}
 ---

@@ -11,8 +11,8 @@ metadata:
     {{- end }}
   {{- if or .Values.syncWave .Values.keel }}
   annotations:
-    {{- if .Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .) }}
+    {{- . | nindent 4 }}
     {{- end }}
     {{- if .Values.keel -}}
     {{- if eq .Values.keel.policy "force" }}

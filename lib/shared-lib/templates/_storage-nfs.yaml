@@ -6,8 +6,8 @@ metadata:
   name: {{ include "shared-lib.storage.pvcName" . }}
   annotations:
     nfs.io/storage-path: {{ .storage.storagePath }}
-    {{- if .root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .root.Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .root) }}
+    {{- . | nindent 4 }}
     {{- end }}
   labels:
     {{- include "helm.labels" .root | nindent 4 }}
@@ -29,10 +29,10 @@ metadata:
   name: {{ include "shared-lib.storage.pvcName" . }}
   labels:
     {{- include "helm.labels" .root | nindent 4 }}
+  {{- with (include "shared-lib.syncWaveAnnotation" .root) }}
   annotations:
-    {{- if .root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .root.Values.syncWave | default 0 | quote }}
-    {{- end }}
+    {{- . | nindent 4 }}
+  {{- end }}
 spec:
   storageClassName: {{ .storage.storageClass | default "nfs-client-name-path" }}
   accessModes:

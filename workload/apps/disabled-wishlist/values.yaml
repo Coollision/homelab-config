@@ -17,7 +17,7 @@ wishlistdb:
       size: 10Gi
       type: nfs-client
   probes:
-    livenessProbe:
+    liveness:
       exec:
         command:
         - pg_isready
@@ -25,7 +25,7 @@ wishlistdb:
       periodSeconds: 10
       timeoutSeconds: 5
       failureThreshold: 3
-    readinessProbe:
+    readiness:
       exec:
         command:
         - pg_isready

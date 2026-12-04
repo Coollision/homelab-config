@@ -51,8 +51,8 @@ metadata:
   namespace: {{ $volNs }}
   {{- if or .root.Values.syncWave .storage.annotations $protect }}
   annotations:
-    {{- if .root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .root.Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .root) }}
+    {{- . | nindent 4 }}
     {{- end }}
     {{- if $protect }}
     argocd.argoproj.io/sync-options: Delete=false,Prune=false
@@ -87,8 +87,8 @@ metadata:
   annotations:
     longhorn.io/volume-name: {{ $volumeName }}
     argocd.argoproj.io/sync-options: Delete=false,Prune=false
-    {{- if .root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .root.Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .root) }}
+    {{- . | nindent 4 }}
     {{- end }}
 spec:
   capacity:
@@ -115,8 +115,8 @@ metadata:
     {{- end }}
   annotations:
     argocd.argoproj.io/sync-options: Delete=false,Prune=false
-    {{- if .root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .root.Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .root) }}
+    {{- . | nindent 4 }}
     {{- end }}
 spec:
   storageClassName: {{ $sc }}

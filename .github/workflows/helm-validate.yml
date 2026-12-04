@@ -3,6 +3,7 @@ name: Validate Charts and YAML
 on:
   pull_request:
     branches: ["**"]
+    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: ["**"]
 

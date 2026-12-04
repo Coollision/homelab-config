@@ -1,3 +1,12 @@
+{{- /* The ArgoCD sync-wave annotation line for the app's `syncWave` value, or nothing when it is unset.
+       Input: the chart context (. / $root / .root). Use as
+       `{{- with (include "shared-lib.syncWaveAnnotation" .) }}{{- . | nindent 4 }}{{- end }}`. */ -}}
+{{- define "shared-lib.syncWaveAnnotation" -}}
+{{- if .Values.syncWave -}}
+argocd.argoproj.io/sync-wave: {{ .Values.syncWave | default 0 | quote }}
+{{- end -}}
+{{- end -}}
+
 {{- /* Name of the workload block in use: "deployment" when set, else "statefulset". Use as
        `index .Values (include "shared-lib.workloadKey" .)` (keeps value types, unlike a fromYaml round trip). */ -}}
 {{- define "shared-lib.workloadKey" -}}
@@ -72,9 +81,11 @@ securityContext:
 {{- /* Probes. `probes.liveness` / `readiness` / `startup` are passed through as given. `probes.preset:
        slow-start` (with `probes.port`, optional `probes.path` -> httpGet, else tcpSocket) fills in the common
        slow-booting-app triplet: startup every 5s x 60, readiness every 10s, liveness every 30s x 5; an explicit
-       liveness/readiness/startup map is merged over the preset's. */ -}}
+       liveness/readiness/startup map is merged over the preset's; if it sets its own handler (exec, httpGet,
+       tcpSocket or grpc) the preset's handler is dropped, so a probe never ends up with two handlers. */ -}}
 {{- define "shared-lib.probes" -}}
 {{- $p := .Values.probes | default dict -}}
+{{- if and (not $p.preset) (or $p.port $p.path) -}}{{- fail "probes.port/probes.path only apply together with probes.preset" -}}{{- end -}}
 {{- if $p.preset -}}
 {{- if ne (toString $p.preset) "slow-start" -}}{{- fail (printf "unknown probes.preset %q (supported: slow-start)" (toString $p.preset)) -}}{{- end -}}
 {{- if not $p.port -}}{{- fail "probes.preset needs probes.port" -}}{{- end -}}
@@ -82,7 +93,10 @@ securityContext:
 {{- if $p.path -}}{{- $h = dict "httpGet" (dict "path" $p.path "port" $p.port) -}}{{- end -}}
 {{- $eff := dict -}}
 {{- range $k, $t := dict "startup" (dict "periodSeconds" 5 "failureThreshold" 60) "readiness" (dict "periodSeconds" 10) "liveness" (dict "periodSeconds" 30 "failureThreshold" 5) -}}
-{{- $_ := set $eff $k (mergeOverwrite (deepCopy $h) $t (index $p $k | default dict)) -}}
+{{- $o := index $p $k | default dict -}}
+{{- $base := deepCopy $h -}}
+{{- if or $o.exec $o.httpGet $o.tcpSocket $o.grpc -}}{{- $base = dict -}}{{- end -}}
+{{- $_ := set $eff $k (mergeOverwrite $base $t $o) -}}
 {{- end -}}
 {{- $p = $eff -}}
 {{- end -}}
@@ -138,6 +152,6 @@ them keep an unchanged pod template. ConfigMaps/Secrets created elsewhere are no
 {{- $ports := include "shared-lib.getPorts" .root | fromYaml -}}
 {{- if .cfg.port -}}{{ .cfg.port }}
 {{- else if eq (len $ports) 1 -}}{{ keys $ports | first }}
-{{- else -}}{{ fail "ingress block needs `port:` when the workload has more than one port" }}
+{{- else -}}{{ fail "ingress block needs `port:` unless the workload defines exactly one port" }}
 {{- end -}}
 {{- end -}}

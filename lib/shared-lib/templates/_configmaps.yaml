@@ -8,10 +8,10 @@ metadata:
   namespace: {{ $root.Release.Namespace }}
   labels:
     {{- include "helm.labels" $root | nindent 4 }}
+  {{- with (include "shared-lib.syncWaveAnnotation" $root) }}
   annotations:
-    {{ if $root.Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ $root.Values.syncWave | default 0 | quote }}
-    {{- end }}
+    {{- . | nindent 4 }}
+  {{- end }}
 data:
   {{- range $key, $value := $configMap.data }}
   {{ $key }}: |

@@ -19,8 +19,8 @@ metadata:
   {{- $hp := include "shared-lib.homepageAnnotations" (dict "root" . "scheme" "https" "host" .Values.ingress_internal_secure.host) }}
   {{- if or .Values.syncWave $hp }}
   annotations:
-    {{- if .Values.syncWave }}
-    argocd.argoproj.io/sync-wave: {{ .Values.syncWave | default 0 | quote }}
+    {{- with (include "shared-lib.syncWaveAnnotation" .) }}
+    {{- . | nindent 4 }}
     {{- end }}
     {{- with $hp }}
     {{- . | nindent 4 }}

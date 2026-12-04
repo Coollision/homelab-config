@@ -26,7 +26,7 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `resources` | map | `{}` | Container requests/limits (required by repo convention). |
 | `securityContext` | map | none | Container securityContext. |
 | `podSecurityContext` | map | none | Pod securityContext. |
-| `probes` | map | none | `liveness`, `readiness`, `startup`: raw probe specs. `preset: slow-start` + `port` (+ optional `path` for httpGet, else tcpSocket) fills in startup 5s x 60, readiness 10s, liveness 30s x 5; explicit `liveness`/`readiness`/`startup` maps are merged over it. |
+| `probes` | map | none | `liveness`, `readiness`, `startup`: raw probe specs. `preset: slow-start` + `port` (+ optional `path` for httpGet, else tcpSocket) fills in startup 5s x 60, readiness 10s, liveness 30s x 5; explicit `liveness`/`readiness`/`startup` maps are merged over it (setting its own `exec`/`httpGet`/`tcpSocket`/`grpc` replaces the preset handler). `port`/`path` without `preset` fail the render. |
 | `profile` | string | none | `linuxserver`: adds `TZ: Europe/Brussels`, `PUID: 1000`, `PGID: 1000` to `config` (keys set in `config` win). Unknown profile fails the render. |
 | `initContainers` | list | none | Raw init containers. |
 | `sidecars` | list | none | Raw extra containers (Deployment and StatefulSet). |
@@ -35,8 +35,8 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `hostNetwork` | bool | false | `hostNetwork: true`. |
 | `dnsPolicy` | string | unset | Pod dnsPolicy. |
 | `dnsConfig` | map | none | Pod `dnsConfig` passed through as-is (Deployment and StatefulSet). Pair with `dnsPolicy: None` for custom nameservers. |
-| `hostAliases` | list | none | StatefulSet only. |
-| `serviceAccountName` | string | unset | Deployment only. |
+| `hostAliases` | list | none | Pod `hostAliases` (Deployment and StatefulSet). |
+| `serviceAccountName` | string | unset | Pod service account (Deployment and StatefulSet). |
 | `automountServiceAccountToken` | bool | `false` | Pods get no API token unless this is true. |
 | `keel` | map | none | `{policy, pollSchedule}`: Keel auto-update annotations (`pollSchedule` default `@hourly`; `policy: force` also adds `keel.sh/match-tag`). |
 | `affinity` | map | none | `node`, `pod`, `podAnti`, each `{required, preferred}`; see below. |
@@ -170,6 +170,18 @@ write the connection into the app's `config.xml` (Sonarr/Radarr/Lidarr/Prowlarr)
 | `requireExistingConfig` | false | `true` blocks startup until `config.xml` exists instead of skipping. |
 | `authenticationMethod` | unset | Upserted as `AuthenticationMethod`. |
 
+## Values guard
+
+`shared-lib.render` first runs `shared-lib.validateValues` (`templates/_validate.tpl`) and fails on keys the
+library does not read, so a typo (`livenessProbe:` for `probes.liveness`, `namesuffix:` for `nameSuffix`) is an
+error instead of being silently dropped. Checked: top-level keys, every `storage[]` and `multusNetworks[]`
+entry, `ingress_internal` / `ingress_internal_secure` / `ingress_external_secure` (`host, port, additionalRules`,
+plus `serversTransport` on the secure internal one) and `probes` (`liveness, readiness, startup, preset, port, path`).
+The error names the offending key. Helm's own `global` and `shared-lib` / `arr-lib` keys and the arr-lib
+`arrXmlPostgres` block are allowed at the top level. The allowlists live in `_validate.tpl`: when a template starts
+reading a new key, add it to the README tables and to the list there. Escape hatch: `allowUnknownValues: true`
+turns the check off for one app. Nested blocks other than the ones above (e.g. `deployment`, `homepage`) are not checked.
+
 ## Known issues
 
 - `imagePreSync` sync-wave: the ImageCache is rendered at wave `-2 - syncWave` and the wait Job / RBAC at
@@ -190,7 +202,7 @@ Follow the `arr-lib` pattern (`lib/arr-lib/templates/_all.tpl`): normalise first
    a network, default a key) and returns a context with the adjusted `Values`.
 2. Call `shared-lib.all` (or the render entry) with that adjusted context, so the existing templates stay
    unaware of the new key.
-3. Prove it with `scripts/render-diff.sh`: apps that do not use the feature must render byte-identically
+3. Prove it with `scripts/render-diff.sh` (CI runs it with `STRICT=1` on PRs that touch `lib/`; label the PR `render-diff-expected` for an intended diff): apps that do not use the feature must render byte-identically
    (`EXPECT_DIFF=1` only when a change is intended, and list the affected apps in the PR).
 4. Run `scripts/validate-charts.sh` and document the new key in the table above.
 
