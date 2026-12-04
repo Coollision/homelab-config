@@ -11,10 +11,8 @@ statefulset:
     web: 8080
 
 # linuxserver image: no securityContext (s6 drops to PUID/PGID).
+profile: linuxserver
 config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
   UMASK: "002"
   WEBUI_PORT: "8080"
 
@@ -28,7 +26,6 @@ resources:
 # Internal only (no external ingress). The torrent listen port is not forwarded: passive-only for the trial.
 ingress_internal_secure:
   host: qbittorrent.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -41,28 +38,14 @@ storage:
     size: 1Gi
     nameSuffix: config
     volumeName: arr-stack-qbittorrent-config
-    protect: true
   - type: existingClaim
     mountPath: /data/downloads
     claimName: arr-stack-downloads
     nameSuffix: downloads
 
 probes:
-  # The WebUI API needs auth, so only check that the port accepts connections.
-  startup:
-    tcpSocket:
-      port: web
-    periodSeconds: 5
-    failureThreshold: 60
-  readiness:
-    tcpSocket:
-      port: web
-    periodSeconds: 10
-  liveness:
-    tcpSocket:
-      port: web
-    periodSeconds: 30
-    failureThreshold: 5
+  preset: slow-start
+  port: web
 
 # --- Egress through the VPN-only VLAN -----------------------------------------------------------------
 # The pod gets a MACVLAN leg (net1) on the VPN-only VLAN. The gateway routes that whole VLAN through the

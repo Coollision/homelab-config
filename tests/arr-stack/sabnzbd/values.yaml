@@ -12,10 +12,8 @@ statefulset:
 
 # linuxserver image: starts as root under s6 and drops to PUID/PGID itself, so NO securityContext here.
 # Same ids as the arrs; the NFS share squashes every write from the cluster to one user anyway.
+profile: linuxserver
 config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
   UMASK: "002"
 
 resources:
@@ -28,7 +26,6 @@ resources:
 # Internal only (no external ingress).
 ingress_internal_secure:
   host: sabnzbd.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -41,7 +38,6 @@ storage:
     size: 1Gi
     nameSuffix: config
     volumeName: arr-stack-sabnzbd-config
-    protect: true
   # Same path as in the arrs (/data/downloads), so no remote path mappings are needed.
   # SABnzbd works in usenet/incomplete and usenet/complete/<tv|movies|music> on this share.
   - type: existingClaim
@@ -50,24 +46,9 @@ storage:
     nameSuffix: downloads
 
 probes:
-  # Needs no API key; the kubelet calls by pod IP, which passes SABnzbd's hostname check.
-  startup:
-    httpGet:
-      path: /api?mode=version
-      port: web
-    periodSeconds: 5
-    failureThreshold: 60
-  readiness:
-    httpGet:
-      path: /api?mode=version
-      port: web
-    periodSeconds: 10
-  liveness:
-    httpGet:
-      path: /api?mode=version
-      port: web
-    periodSeconds: 30
-    failureThreshold: 5
+  preset: slow-start
+  port: web
+  path: /api?mode=version
 
 # --- Egress through the VPN-only VLAN -----------------------------------------------------------------
 # Usenet over SSL to one provider: the VPN hides the home IP from the provider-side logs; check that the provider accepts the VPN exit IP.

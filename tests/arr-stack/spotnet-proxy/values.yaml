@@ -1,5 +1,3 @@
-fullnameOverride: spotnet-proxy
-
 # Stateless Newznab proxy between Prowlarr and Spotweb: rewrites Spotnet release titles into names Sonarr can match
 # (show name -> Sonarr's title, "Seizoen N" -> "SNN", "NL Gesproken" -> "DUTCH"), turns Spotweb-unfriendly tvsearch
 # requests into plain searches. Everything else passes through. The show aliases are built automatically from
