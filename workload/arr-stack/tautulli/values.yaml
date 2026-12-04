@@ -1,4 +1,3 @@
-fullnameOverride: tautulli
 statefulset:
   image:
     repository: linuxserver/tautulli
@@ -13,13 +12,9 @@ resources:
   limits:
     cpu: 500m
     memory: 160Mi
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 ingress_internal:
   host: tautulli.<secret:kv/data/shared/domains~local>
-  port: web
 
 homepage:
   group: Media
@@ -35,7 +30,6 @@ storage:
     size: 2Gi
     nameSuffix: config
     volumeName: arr-stack-tautulli-config
-    protect: true
 podSecurityContext:
   fsGroup: 1000
 probes:

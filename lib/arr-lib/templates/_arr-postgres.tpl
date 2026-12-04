@@ -4,12 +4,12 @@
   valueFrom:
     secretKeyRef:
       name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-      key: {{ required "arrXmlPostgres.userKey is required" .Values.arrXmlPostgres.userKey }}
+      key: {{ .Values.arrXmlPostgres.userKey | default (printf "%s_user" .Chart.Name) }}
 - name: POSTGRES_PASSWORD
   valueFrom:
     secretKeyRef:
       name: {{ .Values.arrXmlPostgres.secretName | default "services-db" }}
-      key: {{ required "arrXmlPostgres.passwordKey is required" .Values.arrXmlPostgres.passwordKey }}
+      key: {{ .Values.arrXmlPostgres.passwordKey | default (printf "%s_password" .Chart.Name) }}
 - name: POSTGRES_HOST
   valueFrom:
     configMapKeyRef:
@@ -24,12 +24,12 @@
   valueFrom:
     configMapKeyRef:
       name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-      key: {{ required "arrXmlPostgres.mainDbKey is required" .Values.arrXmlPostgres.mainDbKey }}
+      key: {{ .Values.arrXmlPostgres.mainDbKey | default (printf "%s_database" .Chart.Name) }}
 - name: POSTGRES_LOG_DB
   valueFrom:
     configMapKeyRef:
       name: {{ .Values.arrXmlPostgres.configMapName | default "service-db" }}
-      key: {{ required "arrXmlPostgres.logDbKey is required" .Values.arrXmlPostgres.logDbKey }}
+      key: {{ .Values.arrXmlPostgres.logDbKey | default (printf "%s_database_logs" .Chart.Name) }}
 {{- end -}}
 
 {{- define "arr-lib.arrPostgresInitContainer" -}}

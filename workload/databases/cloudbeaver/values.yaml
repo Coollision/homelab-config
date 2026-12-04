@@ -1,4 +1,3 @@
-fullnameOverride: cloudbeaver
 deployment:
   image:
     repository: dbeaver/cloudbeaver
@@ -17,10 +16,8 @@ resources:
     memory: 448Mi
 ingress_internal:
   host: cloudbeaver.<secret:kv/data/shared/domains~local>
-  port: ingress
 ingress_internal_secure:
   host: cloudbeaver.<secret:kv/data/shared/domains~domain>
-  port: ingress
 homepage:
   group: Databases
   icon: cloudbeaver
@@ -29,9 +26,7 @@ storage:
   - mountPath: /opt/cloudbeaver/workspace
     size: 512Mi
     type: longhorn
-    namesuffix: workspace
     volumeName: cloudbeaver-workspace
-    protect: true
 
 scaleToZero:
   enabled: true

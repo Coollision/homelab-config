@@ -1,16 +1,12 @@
-fullnameOverride: bazarr
 statefulset:
   image:
     repository: linuxserver/bazarr
     tag: 1.6.2
-    imagePullPolicy: IfNotPresent
   ports:
     web: 6767
 
+profile: linuxserver
 config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
   POSTGRES_ENABLED: "true"
   POSTGRES_HOST:
     configMapKeyRef:
@@ -46,11 +42,9 @@ podSecurityContext:
 
 ingress_internal:
   host: bazarr.<secret:kv/data/shared/domains~local>
-  port: web
 
 ingress_internal_secure:
   host: bazarr.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -67,7 +61,6 @@ storage:
     size: 1Gi
     nameSuffix: config
     volumeName: arr-stack-bazarr-config
-    protect: true
   - type: existingClaim
     mountPath: /data/videos
     claimName: arr-stack-video

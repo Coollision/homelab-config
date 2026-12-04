@@ -8,12 +8,10 @@ deployment:
 
 ingress_internal:
   host: echo.<secret:kv/data/shared/domains~local>
-  path: /
   port: http
 
 ingress_internal_secure:
   host: echo.<secret:kv/data/shared/domains~domain>
-  path: /
   port: http
 # Scratch app
 homepage:
@@ -21,4 +19,4 @@ homepage:
 
 scaleToZero:
   enabled: true
-  sessionDuration: 2m  # temporary — shortened for testing the idle scale-down; revert to default (30m) after
+  sessionDuration: 2m  # short idle window: scratch app that should scale down quickly

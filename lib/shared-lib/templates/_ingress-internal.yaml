@@ -33,5 +33,5 @@ spec:
     - kind: Service
       name: {{ include "helm.fullname" . }}-service
       namespace: {{ .Release.Namespace }}
-      port: {{ include "shared-lib.portNumber" (index (include "shared-lib.getPorts" . | fromYaml) .Values.ingress_internal.port) }}
+      port: {{ include "shared-lib.portNumber" (index (include "shared-lib.getPorts" . | fromYaml) (include "shared-lib.ingressPortKey" (dict "root" . "cfg" .Values.ingress_internal))) }}
 {{- end }}

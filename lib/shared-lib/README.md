@@ -26,7 +26,8 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `resources` | map | `{}` | Container requests/limits (required by repo convention). |
 | `securityContext` | map | none | Container securityContext. |
 | `podSecurityContext` | map | none | Pod securityContext. |
-| `probes` | map | none | `liveness`, `readiness`, `startup`: raw probe specs. |
+| `probes` | map | none | `liveness`, `readiness`, `startup`: raw probe specs. `preset: slow-start` + `port` (+ optional `path` for httpGet, else tcpSocket) fills in startup 5s x 60, readiness 10s, liveness 30s x 5; explicit `liveness`/`readiness`/`startup` maps are merged over it. |
+| `profile` | string | none | `linuxserver`: adds `TZ: Europe/Brussels`, `PUID: 1000`, `PGID: 1000` to `config` (keys set in `config` win). Unknown profile fails the render. |
 | `initContainers` | list | none | Raw init containers. |
 | `sidecars` | list | none | Raw extra containers (Deployment and StatefulSet). |
 | `podAnnotations` / `podLabels` | map | none | Extra pod template metadata. |
@@ -70,7 +71,7 @@ affinity:
 | `serviceIp` | string | unset | Makes the Service a LoadBalancer with this IP. |
 | `externalTrafficPolicy` | string | unset | Only with `serviceIp`. |
 | `clusterIP` | string | unset | Fixed clusterIP. |
-| `ingress_internal` | map | none | Traefik IngressRoute (web entrypoint). `{host, port, additionalRules}`; `port` is a key of `ports`. |
+| `ingress_internal` | map | none | Traefik IngressRoute (web entrypoint). `{host, port, additionalRules}`; `port` is a key of `ports` and may be omitted when the workload has exactly one port (more than one: the render fails). |
 | `ingress_internal_secure` | map | none | Same on websecure with TLS; also `serversTransport` (renders an insecure-skip-verify transport, backend scheme https). |
 | `ingress_external_secure` | map | none | Same, external entrypoint. `{host, port, additionalRules}`. |
 | `homepage` | map | none | Homepage discovery annotations on ingresses: `name, group, icon, description, href, widget, hidden`. |

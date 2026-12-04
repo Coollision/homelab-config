@@ -1,5 +1,3 @@
-fullnameOverride: lidarr
-
 # Lidarr manages ARTIST albums only (monitor an artist, it finds and files missing albums). Compilations stay with the
 # intake: Lidarr has no "Various Artists" artist and handles DJ-mix style compilations badly. Its root folder is a
 # separate, initially empty "Lidarr" folder inside the Music share, so the legacy library and the intake output are
@@ -10,23 +8,14 @@ statefulset:
     # Stable branch (v3.1.0). The develop/nightly branches only add plugin support, and moving back to stable later
     # needs a database restore, so stay on a plain version tag.
     tag: 3.1.6
-    imagePullPolicy: IfNotPresent
   ports:
     web: 8686
 
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 
 arrXmlPostgres:
   enabled: true
-  requireExistingConfig: false
-  userKey: lidarr_user
-  passwordKey: lidarr_password
   apiKeyKey: lidarr_api_key
-  mainDbKey: lidarr_database
-  logDbKey: lidarr_database_logs
   authenticationMethod: External
 
 probes:
@@ -58,11 +47,9 @@ resources:
 
 ingress_internal:
   host: lidarr.<secret:kv/data/shared/domains~local>
-  port: web
 
 ingress_internal_secure:
   host: lidarr.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -79,7 +66,6 @@ storage:
     size: 4Gi
     nameSuffix: config
     volumeName: arr-stack-lidarr-config
-    protect: true
   # The Downloads share, where Download Station puts finished torrents (same claim radarr/sonarr use). Lidarr's remote
   # path mapping translates the NAS path of Download Station to /data/downloads.
   - type: existingClaim

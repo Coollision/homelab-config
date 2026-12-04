@@ -1,4 +1,3 @@
-fullnameOverride: zigbee2mqtt
 statefulset:
   image:
     repository: koenkk/zigbee2mqtt
@@ -11,10 +10,8 @@ config:
 
 ingress_internal_secure:
   host: zigbee2mqtt.<secret:kv/data/shared/domains~domain>
-  port: web
 ingress_internal:
   host: zigbee2mqtt.<secret:kv/data/shared/domains~local>
-  port: web
 
 homepage:
   group: Smart Home
@@ -26,7 +23,6 @@ storage:
     volumeName: zigbee2mqtt
     storageClass: longhorn-shared
     size: 128Mi
-    protect: true
 
 resources:
   requests:

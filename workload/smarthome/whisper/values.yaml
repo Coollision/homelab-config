@@ -1,4 +1,3 @@
-fullnameOverride: whisper
 # Wyoming bridge: Home Assistant talks Wyoming to whisper-service:10300, this forwards the audio to the
 # whisper.cpp server (workload/smarthome/whisper-cpp, iGPU) over HTTP. Stateless; see wiki/02-smarthome/voice.md.
 # The script runs on the python + wyoming already inside this image, so there is no image of our own to build.

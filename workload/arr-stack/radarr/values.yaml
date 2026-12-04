@@ -1,25 +1,15 @@
-fullnameOverride: radarr
 statefulset:
   image:
     repository: linuxserver/radarr
     tag: 7.0.3
-    imagePullPolicy: IfNotPresent
   ports:
     web: 7878
 
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 
 arrXmlPostgres:
   enabled: true
-  requireExistingConfig: false
-  userKey: radarr_user
-  passwordKey: radarr_password
   apiKeyKey: radarr_api_key
-  mainDbKey: radarr_database
-  logDbKey: radarr_database_logs
   authenticationMethod: External
 
 probes:
@@ -50,11 +40,9 @@ resources:
 
 ingress_internal:
   host: radarr.<secret:kv/data/shared/domains~local>
-  port: web
 
 ingress_internal_secure:
   host: radarr.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -71,7 +59,6 @@ storage:
     size: 4Gi
     nameSuffix: config
     volumeName: arr-stack-radarr-config
-    protect: true
   - type: existingClaim
     mountPath: /data/downloads
     claimName: arr-stack-downloads

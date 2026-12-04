@@ -1,25 +1,15 @@
-fullnameOverride: prowlarr
 statefulset:
   image:
     repository: linuxserver/prowlarr
     tag: 3.1.0
-    imagePullPolicy: IfNotPresent
   ports:
     web: 9696
 
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 
 arrXmlPostgres:
   enabled: true
-  requireExistingConfig: false
-  userKey: prowlarr_user
-  passwordKey: prowlarr_password
   apiKeyKey: prowlarr_api_key
-  mainDbKey: prowlarr_database
-  logDbKey: prowlarr_database_logs
   authenticationMethod: External
 
 resources:
@@ -35,11 +25,9 @@ podSecurityContext:
 
 ingress_internal:
   host: prowlarr.<secret:kv/data/shared/domains~local>
-  port: web
 
 ingress_internal_secure:
   host: prowlarr.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -56,4 +44,3 @@ storage:
     size: 1Gi
     nameSuffix: config
     volumeName: arr-stack-prowlarr-config
-    protect: true

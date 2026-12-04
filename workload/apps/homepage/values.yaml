@@ -1,8 +1,6 @@
 # Homepage dashboard. Stateless: config is a ConfigMap in git (no PVC). Apps appear automatically from the
 # `gethomepage.dev/*` annotations shared-lib renders on every IngressRoute (see `homepage:` in an app's
 # values to tweak/hide); things without an IngressRoute live in services.yaml below. wiki/04-apps/homepage.md
-fullnameOverride: homepage
-
 # shared-lib has no ServiceAccount of its own; rbac.yaml creates `homepage` and the pod must use it.
 serviceAccountName: homepage
 automountServiceAccountToken: true
@@ -79,7 +77,6 @@ resources:
 # password or OIDC) and add an ingress_external_secure block; do not expose it as is.
 ingress_internal_secure:
   host: homepage.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   name: Homepage

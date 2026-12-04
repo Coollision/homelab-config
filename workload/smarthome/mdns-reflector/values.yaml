@@ -1,5 +1,3 @@
-fullnameOverride: mdns-reflector
-
 # mdns-repeater is a dumb L2 packet forwarder: it retransmits mDNS packets
 # between interfaces VERBATIM and never re-authors/re-publishes records.
 # Its predecessor here (flungo/avahi as a reflector) re-published records
@@ -47,25 +45,15 @@ multusNetworks:
     mac: 02:40:67:9d:64:61
     dhcpHostname: _stub_mdns-reflector-iot
     parentInterface: vlan40
-    nodeLabelKey: vlan40-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
   - name: mdns-reflector-vlan5
     interface: net2
     mac: 02:05:67:9d:64:61
     dhcpHostname: _stub_mdns-reflector-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
 
 resources:
   requests:

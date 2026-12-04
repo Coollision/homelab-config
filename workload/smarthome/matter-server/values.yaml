@@ -1,5 +1,3 @@
-fullnameOverride: matter-server
-
 statefulset:
   image:
     repository: ghcr.io/matter-js/matterjs-server
@@ -42,13 +40,8 @@ multusNetworks:
     mac: 02:40:67:9d:64:63
     dhcpHostname: _stub_matter-server-iot
     parentInterface: vlan40
-    nodeLabelKey: vlan40-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
   - name: matter-server-vlan5
     interface: net2
     # Was 02:40:67:9d:64:64 — a duplicate of the border router's VLAN40 MAC (see
@@ -60,13 +53,8 @@ multusNetworks:
     mac: 02:05:67:9d:64:63
     dhcpHostname: _stub_matter-server-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
 
 storage:
   - mountPath: /data
@@ -74,7 +62,6 @@ storage:
     size: 1Gi
     volumeName: matter-server
     nameSuffix: data
-    protect: true
 
 probes:
   # The websocket port only opens after node start-up work: measured ~100-130s on the Pi

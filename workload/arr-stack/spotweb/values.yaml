@@ -1,5 +1,3 @@
-fullnameOverride: spotweb
-
 # Stateless: all state lives in the shared Postgres (database `spotweb`, own role). The Usenet server login is
 # entered once in Spotweb's web UI (Settings), where it is stored in that database: it is NOT in git or Vault.
 deployment:
@@ -47,11 +45,9 @@ config:
 # Internal only: the web UI ships with a default admin login that must be changed on first use.
 ingress_internal:
   host: spotweb.<secret:kv/data/shared/domains~local>
-  port: ingress
 
 ingress_internal_secure:
   host: spotweb.<secret:kv/data/shared/domains~domain>
-  port: ingress
 
 homepage:
   group: Media

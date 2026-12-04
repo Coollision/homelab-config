@@ -1,5 +1,3 @@
-fullnameOverride: slskd
-
 # StatefulSet: /app (databases, slskd.yml) is a RWO volume.
 statefulset:
   image:
@@ -82,7 +80,6 @@ storage:
     size: 2Gi
     nameSuffix: config
     volumeName: arr-stack-slskd-config
-    protect: true
   # Same existing claim as radarr/sonarr; subPath keeps slskd inside its own two folders of the share.
   - type: existingClaim
     mountPath: /downloads
@@ -100,23 +97,9 @@ storage:
 
 probes:
   # /health is unauthenticated (the image's own HEALTHCHECK uses it).
-  startup:
-    httpGet:
-      path: /health
-      port: web
-    periodSeconds: 5
-    failureThreshold: 60
-  readiness:
-    httpGet:
-      path: /health
-      port: web
-    periodSeconds: 10
-  liveness:
-    httpGet:
-      path: /health
-      port: web
-    periodSeconds: 30
-    failureThreshold: 5
+  preset: slow-start
+  port: web
+  path: /health
 
 # --- Egress through the VPN-only VLAN -----------------------------------------------------------------
 # Soulseek peers see the client IP; send it through the VPN. Inbound is not possible through the tunnel (no port forwarding): passive-only, so some transfers will not connect.

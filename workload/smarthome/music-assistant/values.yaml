@@ -1,5 +1,3 @@
-fullnameOverride: music-assistant
-
 # StatefulSet (not Deployment): /data is a RWO volume, so a rollout must never run two pods on it.
 statefulset:
   image:
@@ -30,13 +28,8 @@ multusNetworks:
     mac: 02:05:67:9d:64:67
     dhcpHostname: _stub_music-assistant-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
 
 # The sbr plugin keeps net1's routes out of the main table, so by default the pod reaches the Sonos players
 # from its cluster IP (NAT'd through the node). That is enough for the native Sonos control and for the HTTP
@@ -94,7 +87,6 @@ storage:
     size: 5Gi
     nameSuffix: data
     volumeName: music-assistant
-    protect: true
   # The music library (legacy folders and everything the intake files into it), read-only. Music Assistant
   # deliberately has no access to the Downloads share: new music only appears here after the intake has
   # tagged it and moved it in. PV/PVC in templates/storage.yaml.
@@ -105,17 +97,5 @@ storage:
     readOnly: true
 
 probes:
-  startup:
-    tcpSocket:
-      port: web
-    periodSeconds: 5
-    failureThreshold: 60
-  readiness:
-    tcpSocket:
-      port: web
-    periodSeconds: 10
-  liveness:
-    tcpSocket:
-      port: web
-    periodSeconds: 30
-    failureThreshold: 5
+  preset: slow-start
+  port: web

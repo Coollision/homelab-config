@@ -8,7 +8,7 @@
 {{- range $key, $i := dict "ingress_internal" "traefik-kube-system" "ingress_internal_secure" "traefik-kube-system" "ingress_external_secure" "traefik-external" -}}
 {{- $cfg := index $.Values $key -}}
 {{- if $cfg -}}
-{{- $tp = append $tp (dict "protocol" "TCP" "port" (include "shared-lib.portNumber" (index $ports $cfg.port) | int)) | uniq -}}
+{{- $tp = append $tp (dict "protocol" "TCP" "port" (include "shared-lib.portNumber" (index $ports (include "shared-lib.ingressPortKey" (dict "root" $ "cfg" $cfg))) | int)) | uniq -}}
 {{- $inst = append $inst $i | uniq -}}
 {{- end -}}
 {{- end -}}

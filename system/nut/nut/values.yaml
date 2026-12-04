@@ -1,5 +1,3 @@
-fullnameOverride: nut
-
 statefulset:
   image:
     repository: instantlinux/nut-upsd

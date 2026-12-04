@@ -1,4 +1,3 @@
-fullnameOverride: whisper-cpp
 # Speech-to-text engine behind the `whisper` Wyoming bridge, see wiki/02-smarthome/voice.md and
 # wiki/02-smarthome/voice-benchmark.md. Runs on whichever mini has a free iGPU slot (2.1 s on the N150, 2.7 s on the N100).
 deployment:

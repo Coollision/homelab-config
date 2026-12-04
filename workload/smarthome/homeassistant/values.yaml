@@ -1,4 +1,3 @@
-fullnameOverride: homeassistant
 statefulset:
   image:
     repository: ghcr.io/home-assistant/home-assistant
@@ -90,13 +89,10 @@ initContainers:
 
 ingress_internal:
   host: homeassistant.<secret:kv/data/shared/domains~local>
-  port: web
 ingress_internal_secure:
   host: homeassistant.<secret:kv/data/shared/domains~domain>
-  port: web
 ingress_external_secure:
   host: homeassistant.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Smart Home
@@ -109,7 +105,6 @@ storage:
     volumeName: homeassistant
     nameSuffix: config
     storageClass: longhorn-shared
-    protect: true
 
 multusNetworks:
   - name: homeassistant-vlan5
@@ -120,18 +115,13 @@ multusNetworks:
     mac: 02:05:67:9d:64:65
     dhcpHostname: _stub_homeassistant-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
     ipam:
-      type: dhcp
       routes:
         - dst: "::/0"
           gw: ""
 
-hostNetwork: false
 dnsPolicy: ClusterFirst
 imagePreSync: true
 serviceIp: <secret:kv/data/workload/smarthome/homeassistant~ip>

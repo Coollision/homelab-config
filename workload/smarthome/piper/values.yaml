@@ -1,4 +1,3 @@
-fullnameOverride: piper
 deployment:
   image:
     repository: rhasspy/wyoming-piper

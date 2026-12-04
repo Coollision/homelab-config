@@ -1,5 +1,3 @@
-fullnameOverride: cert-push
-
 # Daily job that pushes the cert-manager wildcard (the same Secret Traefik uses) to the NAS and the UniFi console,
 # re-probes what each one serves and fails loudly (Job fails -> KubeJobFailed, CertPushStale) on anything off.
 # Design, risks and rollout: wiki/01-platform/cert-push.md. The script is files/push.sh (ConfigMap).

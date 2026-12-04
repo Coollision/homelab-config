@@ -1,4 +1,3 @@
-fullnameOverride: esphome
 deployment:
   image:
     repository: ghcr.io/esphome/esphome
@@ -44,17 +43,12 @@ multusNetworks:
     mac: 02:40:67:9d:64:66
     dhcpHostname: _stub_esphome-iot
     parentInterface: vlan40
-    nodeLabelKey: vlan40-trunk
-    type: macvlan
-    mode: bridge
     # sbr confines net1's DHCP-supplied routes (incl. its default gateway) to a
     # separate table keyed by source IP. Without it the VLAN40 default route
     # hijacks egress and the pod can't reach CoreDNS (10.43.0.10) → builds fail
     # with "failed to resolve github.com". Default stays on eth0.
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
 storage:
   - mountPath: /config
     type: longhorn
@@ -62,7 +56,6 @@ storage:
     volumeName: esphome
     storageClass: longhorn-shared
     replicas: 2  # firmware build cache, rebuildable — 2 replicas survive one node down
-    protect: true
     # Build cache churns constantly: 2h snapshots pinned ~14GB and daily backups stored ~27GB.
     # backup:false drops daily+snapshot jobs, then the default group is re-added for
     # weekly backup + trim + snapshot-cleanup only.

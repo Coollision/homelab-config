@@ -80,7 +80,6 @@ writer:
       size: 1Gi
       nameSuffix: data
       volumeName: dr-test-data  # Original volume from first test run
-      protect: true
     
     - type: longhorn
       mountPath: /shared
@@ -88,7 +87,6 @@ writer:
       nameSuffix: shared
       volumeName: dr-test-shared  # Shared with reader
       storageClass: longhorn-shared  # Automatically: rwx + ReadWriteMany + smb-access labels
-      protect: true
 
 # ──────────────────────────────────────────────
 # Service 2: Data Reader (volume consumer)

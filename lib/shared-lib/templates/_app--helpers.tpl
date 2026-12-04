@@ -70,23 +70,39 @@ securityContext:
 {{- end -}}
 {{- end -}}
 
+{{- /* Probes. `probes.liveness` / `readiness` / `startup` are passed through as given. `probes.preset:
+       slow-start` (with `probes.port`, optional `probes.path` -> httpGet, else tcpSocket) fills in the common
+       slow-booting-app triplet: startup every 5s x 60, readiness every 10s, liveness every 30s x 5; an explicit
+       liveness/readiness/startup map is merged over the preset's. */ -}}
 {{- define "shared-lib.probes" -}}
-{{- if .Values.probes -}}
-{{- if .Values.probes.liveness -}}
-livenessProbe:
-  {{- toYaml .Values.probes.liveness| nindent 2 -}}
+{{- $p := .Values.probes | default dict -}}
+{{- if $p.preset -}}
+{{- if ne (toString $p.preset) "slow-start" -}}{{- fail (printf "unknown probes.preset %q (supported: slow-start)" (toString $p.preset)) -}}{{- end -}}
+{{- if not $p.port -}}{{- fail "probes.preset needs probes.port" -}}{{- end -}}
+{{- $h := dict "tcpSocket" (dict "port" $p.port) -}}
+{{- if $p.path -}}{{- $h = dict "httpGet" (dict "path" $p.path "port" $p.port) -}}{{- end -}}
+{{- $eff := dict -}}
+{{- range $k, $t := dict "startup" (dict "periodSeconds" 5 "failureThreshold" 60) "readiness" (dict "periodSeconds" 10) "liveness" (dict "periodSeconds" 30 "failureThreshold" 5) -}}
+{{- $_ := set $eff $k (mergeOverwrite (deepCopy $h) $t (index $p $k | default dict)) -}}
 {{- end -}}
-{{- if .Values.probes.readiness }}
+{{- $p = $eff -}}
+{{- end -}}
+{{- if $p -}}
+{{- if $p.liveness -}}
+livenessProbe:
+  {{- toYaml $p.liveness | nindent 2 -}}
+{{- end -}}
+{{- if $p.readiness }}
 readinessProbe:
-  {{- toYaml .Values.probes.readiness | nindent 2 -}}
+  {{- toYaml $p.readiness | nindent 2 -}}
 {{- end -}}
 {{- /* A startupProbe suspends the liveness/readiness probes until it first succeeds,
        so slow-booting apps can't be killed mid-startup by a liveness failure. Prefer
        this over inflating livenessProbe.initialDelaySeconds: the delay has to cover
        the worst-case boot, which then also delays detection of a real hang. */ -}}
-{{- if .Values.probes.startup }}
+{{- if $p.startup }}
 startupProbe:
-  {{- toYaml .Values.probes.startup | nindent 2 -}}
+  {{- toYaml $p.startup | nindent 2 -}}
 {{- end -}}
 {{- end }}
 {{- end -}}
@@ -116,4 +132,13 @@ them keep an unchanged pod template. ConfigMaps/Secrets created elsewhere are no
 {{- $_ := set $out "checksum/secrets" (toYaml .Values.secrets | sha256sum) -}}
 {{- end -}}
 {{- toYaml $out -}}
+{{- end -}}
+
+{{- /* Port KEY an ingress block targets: its `port`, else the workload's only port. Input: dict "root" . "cfg" <ingress map>. */ -}}
+{{- define "shared-lib.ingressPortKey" -}}
+{{- $ports := include "shared-lib.getPorts" .root | fromYaml -}}
+{{- if .cfg.port -}}{{ .cfg.port }}
+{{- else if eq (len $ports) 1 -}}{{ keys $ports | first }}
+{{- else -}}{{ fail "ingress block needs `port:` when the workload has more than one port" }}
+{{- end -}}
 {{- end -}}

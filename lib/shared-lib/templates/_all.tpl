@@ -9,16 +9,33 @@ Main entrypoint for the shared library chart. It will render all underlying temp
 {{- if and (kindIs "map" .Values.vpnEgress) .Values.vpnEgress (not .Values.vpnEgress.mac) }}
 {{- fail "vpnEgress.mac is required (refusing to render a pod without the VPN leg)" }}
 {{- end }}
-{{- if (default dict .Values.vpnEgress).mac }}
-{{- $ctx := deepCopy . -}}
-{{- $vals := deepCopy .Values -}}
-{{- include "shared-lib.vpnEgress.apply" (dict "root" . "values" $vals) -}}
+{{- $root := . -}}
+{{- if .Values.profile }}
+{{- $root = deepCopy . -}}
+{{- $pvals := deepCopy .Values -}}
+{{- include "shared-lib.profile.apply" (dict "values" $pvals) -}}
+{{- $_ := set $root "Values" $pvals -}}
+{{- end }}
+{{- if (default dict $root.Values.vpnEgress).mac }}
+{{- $ctx := deepCopy $root -}}
+{{- $vals := deepCopy $root.Values -}}
+{{- include "shared-lib.vpnEgress.apply" (dict "root" $root "values" $vals) -}}
 {{- $_ := set $ctx "Values" $vals -}}
 {{ include "shared-lib.render" $ctx }}
 {{- else }}
-{{ include "shared-lib.render" . }}
+{{ include "shared-lib.render" $root }}
 {{- end }}
 {{- end }}
+
+{{- /* `profile: linuxserver` adds the env every linuxserver.io-style image takes (TZ, PUID, PGID) under
+       `config`; keys the chart sets itself win. Input: dict "values" <deep-copied Values to adjust in place>. */ -}}
+{{- define "shared-lib.profile.apply" -}}
+{{- if eq (toString .values.profile) "linuxserver" -}}
+{{- $_ := set .values "config" (mergeOverwrite (dict "TZ" "Europe/Brussels" "PUID" 1000 "PGID" 1000) (.values.config | default dict)) -}}
+{{- else -}}
+{{- fail (printf "unknown profile %q (supported: linuxserver)" (toString .values.profile)) -}}
+{{- end -}}
+{{- end -}}
 
 {{- define "shared-lib.render" -}}
 {{- if .Values.secrets }}

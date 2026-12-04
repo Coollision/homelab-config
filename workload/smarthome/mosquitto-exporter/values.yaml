@@ -1,5 +1,3 @@
-fullnameOverride: mosquitto-exporter
-
 # Scrapes the broker's $SYS topics over MQTT and serves them as Prometheus metrics. Plain MQTT, not TLS:
 # the broker listens on 1883 only. Its Service is renamed mosquitto-mqtt and remapped to port 1880 by the
 # kustomize patch in workload/smarthome/mosquitto/kustomization.yaml, so 1880 is the name to connect to.

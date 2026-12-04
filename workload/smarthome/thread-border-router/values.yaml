@@ -1,5 +1,3 @@
-fullnameOverride: thread-border-router
-
 statefulset:
   image:
     repository: openthread/border-router
@@ -104,23 +102,13 @@ multusNetworks:
     mac: 02:40:67:9d:64:64
     dhcpHostname: _stub_thread-border-router-iot
     parentInterface: vlan40
-    nodeLabelKey: vlan40-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
   - name: thread-border-router-vlan5
     interface: net2
     mac: 02:05:67:9d:64:64
     dhcpHostname: _stub_thread-border-router-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
-    ipam:
-      type: dhcp
 
 storage:
   - mountPath: /data
@@ -128,7 +116,6 @@ storage:
     volumeName: thread-border-router
     storageClass: longhorn-shared
     size: 256Mi
-    protect: true
 
 resources:
   requests:

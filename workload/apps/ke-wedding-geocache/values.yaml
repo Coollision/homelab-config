@@ -1,5 +1,3 @@
-fullnameOverride: ke-wedding-geocache
-
 # The image runs as a non-root user baked in at build time (Dockerfile
 # `adduser -S uke-wedding-geocache`, uid 100 / gid 101) — that chown only
 # covers /app inside the image itself, not the PVC Kubernetes mounts at
@@ -101,10 +99,8 @@ probes:
 
 ingress_internal_secure:
   host: ke-wedding-geocache.<secret:kv/data/shared/domains~domain>
-  port: http
 ingress_external_secure:
   host: ke-wedding-geocache.<secret:kv/data/shared/domains~domain>
-  port: http
 homepage:
   group: Tools
   icon: mdi-map-marker

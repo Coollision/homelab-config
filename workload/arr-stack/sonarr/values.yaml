@@ -1,25 +1,15 @@
-fullnameOverride: sonarr
 statefulset:
   image:
     repository: linuxserver/sonarr
     tag: 4.0.20
-    imagePullPolicy: IfNotPresent
   ports:
     web: 8989
 
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 
 arrXmlPostgres:
   enabled: true
-  requireExistingConfig: false
-  userKey: sonarr_user
-  passwordKey: sonarr_password
   apiKeyKey: sonarr_api_key
-  mainDbKey: sonarr_database
-  logDbKey: sonarr_database_logs
   authenticationMethod: External
 
 probes:
@@ -50,11 +40,9 @@ resources:
 
 ingress_internal:
   host: sonarr.<secret:kv/data/shared/domains~local>
-  port: web
 
 ingress_internal_secure:
   host: sonarr.<secret:kv/data/shared/domains~domain>
-  port: web
 
 homepage:
   group: Media
@@ -71,7 +59,6 @@ storage:
     size: 2Gi
     nameSuffix: config
     volumeName: arr-stack-sonarr-config
-    protect: true
   - type: existingClaim
     mountPath: /data/downloads
     claimName: arr-stack-downloads

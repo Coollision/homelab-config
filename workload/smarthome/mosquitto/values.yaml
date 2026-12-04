@@ -28,7 +28,6 @@ storage:
     type: longhorn
     volumeName: mosquitto
     replicas: 2
-    protect: true
 
 # Service configuration:
 # - shared-lib creates service automatically from statefulset.ports

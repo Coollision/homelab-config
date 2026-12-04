@@ -121,7 +121,6 @@ primary:
       type: longhorn
       volumeName: technitium-primary-config
       nameSuffix: config
-      protect: true
   # VLAN 30 MACVLAN — SLAAC interface ID is ::53:ff:fe00:1 (EUI-64 of the pinned MAC).
   #
   # Reachable over IPv6 at fd4f:64d9:fcab:30:53:ff:fe00:1 — a ULA, and the address UniFi
@@ -188,7 +187,6 @@ secondary:
       type: longhorn
       volumeName: technitium-secondary-config
       nameSuffix: config
-      protect: true
   # VLAN 30 MACVLAN — SLAAC interface ID is ::53:ff:fe00:2 (EUI-64 of the pinned MAC).
   # See the primary above for why the full GUA is not recorded here.
   # IPv4 via static DHCP lease in UniFi for MAC 02:53:00:00:00:02.

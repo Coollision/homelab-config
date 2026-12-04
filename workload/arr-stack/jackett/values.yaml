@@ -1,14 +1,10 @@
-fullnameOverride: jackett
 deployment:
   image:
     repository: linuxserver/jackett
     tag: latest
   ports:
     web: 9117
-config:
-  TZ: Europe/Brussels
-  PUID: 1000
-  PGID: 1000
+profile: linuxserver
 resources:
   requests:
     cpu: 10m
@@ -18,7 +14,6 @@ resources:
     memory: 224Mi
 ingress_internal:
   host: jackett.<secret:kv/data/shared/domains~local>
-  port: web
 
 homepage:
   group: Media
@@ -30,7 +25,6 @@ storage:
     type: longhorn
     nameSuffix: config
     volumeName: arr-stack-jackett-config
-    protect: true
 podSecurityContext:
   fsGroup: 1000
 probes:

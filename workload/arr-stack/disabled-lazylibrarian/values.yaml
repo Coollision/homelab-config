@@ -25,7 +25,6 @@ storage:
     type: longhorn
     nameSuffix: config
     volumeName: arr-stack-lazylibrarian-config
-    protect: true
   - mountPath: /data/downloads
     type: existingClaim
     claimName: arr-stack-downloads

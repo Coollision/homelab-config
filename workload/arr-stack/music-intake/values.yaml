@@ -1,5 +1,3 @@
-fullnameOverride: music-intake
-
 # Inbox -> tag -> library service (github.com/Coollision/music-intake). Albums that slskd finishes in
 # Downloads/slskd are tagged (compilations get "Various Artists", ID3v2.4, ReplayGain, cover.jpg) and filed into the
 # Music share as <Artist - Album> / <Compilation>; unsure ones wait in the review UI. Music Assistant only ever reads
@@ -54,7 +52,6 @@ resources:
 # Internal only (no external ingress, and there is no login of its own).
 ingress_internal_secure:
   host: intake.<secret:kv/data/shared/domains~domain>
-  port: http
 
 homepage:
   group: Media
@@ -67,7 +64,6 @@ storage:
     size: 1Gi
     nameSuffix: data
     volumeName: arr-stack-music-intake
-    protect: true
   # Inbox: slskd's finished downloads. Read-write, because the folder is cleaned out after filing.
   - type: existingClaim
     mountPath: /inbox

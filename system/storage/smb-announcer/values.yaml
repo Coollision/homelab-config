@@ -1,5 +1,3 @@
-fullnameOverride: smb-announcer
-
 # `storage-operator announce`: the operator image's Bonjour publisher (storage_operator_go). It
 # publishes PROXY announcements from the record list below: _smb._tcp + a `<host>.local` A record that
 # points at the smb-server LoadBalancer IP, so Finder > Network lists the share server and clients
@@ -84,13 +82,8 @@ multusNetworks:
     mac: 02:05:67:9d:64:68
     dhcpHostname: _stub_smb-announcer-lan
     parentInterface: vlan5
-    nodeLabelKey: vlan5-trunk
-    type: macvlan
-    mode: bridge
     chainedPlugins:
       - type: sbr
-    ipam:
-      type: dhcp
 
 labels:
   app.kubernetes.io/component: smb-announcer

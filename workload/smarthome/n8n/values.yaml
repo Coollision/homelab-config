@@ -1,5 +1,3 @@
-fullnameOverride: n8n
-
 statefulset:
   image:
     repository: n8nio/n8n
@@ -141,7 +139,6 @@ resources:
 
 ingress_internal_secure:
   host: n8n.<secret:kv/data/shared/domains~domain>
-  port: web
 homepage:
   group: Tools
   icon: n8n

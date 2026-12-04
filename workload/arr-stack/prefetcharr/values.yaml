@@ -1,4 +1,3 @@
-fullnameOverride: prefetcharr
 deployment:
   image:
     repository: phueber/prefetcharr

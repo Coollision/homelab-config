@@ -1,4 +1,3 @@
-fullnameOverride: ha-mcp
 deployment:
   image:
     repository: ghcr.io/homeassistant-ai/ha-mcp
@@ -61,7 +60,6 @@ storage:
 # Reuses the wildcard cert for the internal domain that homeassistant already uses.
 ingress_internal_secure:
   host: ha-mcp.<secret:kv/data/shared/domains~domain>
-  port: web
 # MCP endpoint, not a UI
 homepage:
   hidden: true
