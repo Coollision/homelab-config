@@ -457,6 +457,54 @@ jobs:
             echo "✅ All changed Helm charts validated successfully!"
           fi
 
+  render-diff:
+    name: Render Diff (lib changes)
+    runs-on: ubuntu-latest
+    needs: detect-changes
+    if: github.event_name == 'pull_request' && needs.detect-changes.outputs.lib-fanout == 'true' && !contains(github.event.pull_request.labels.*.name, 'render-diff-expected')
+
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Set up Helm
+        uses: azure/setup-helm@v5
+        with:
+          version: "v4.3.2"
+
+      - name: Cache Helm repositories
+        uses: actions/cache@v6
+        with:
+          path: ~/.cache/helm/repository
+          key: ${{ runner.os }}-helm-repo-${{ hashFiles('**/Chart.yaml') }}
+          restore-keys: |
+            ${{ runner.os }}-helm-repo-
+
+      - name: Add Helm repositories of every lib consumer
+        run: |
+          # render-diff renders every chart that depends on a lib, so all remote repos are needed
+          REPO_URLS=$(find . -name Chart.yaml -not -path '*/charts/*' -not -path '*/disabled-*' -print0 \
+            | xargs -0 grep -h "repository:" \
+            | grep -E "https?://" | sed 's/.*repository: *//g' | sed 's/ *#.*//g' | sort -u || true)
+          while IFS= read -r repo_url; do
+            [ -z "$repo_url" ] && continue
+            repo_name=$(echo "$repo_url" | sed 's|https://||g' | sed 's|http://||g' | sed 's|/|-|g' | sed 's|\.|-|g')
+            helm repo add "$repo_name" "$repo_url" || echo "Warning: failed to add $repo_url"
+          done <<< "$REPO_URLS"
+          helm repo update
+
+      - name: Fetch the tests branch (its apps are overlaid onto both trees)
+        run: git fetch origin tests:tests || echo "no tests branch, continuing without the overlay"
+
+      - name: Render diff against the PR base
+        run: |
+          # The PR changes lib/: an app whose rendered output changes must be intended and listed in the PR.
+          # STRICT=1: a chart that cannot be rendered (e.g. missing helm repo) fails instead of being skipped.
+          # Fails on any diff. Intended diffs: label the PR `render-diff-expected` (skips this job) and list the affected apps in the PR.
+          STRICT=1 scripts/render-diff.sh "${{ github.event.pull_request.base.sha }}"
+
   scale-to-zero-ignores:
     name: Verify scale-to-zero ArgoCD ignores are up to date
     runs-on: ubuntu-latest

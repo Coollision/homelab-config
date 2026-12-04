@@ -10,6 +10,7 @@
 #   EXPECT_DIFF=1 scripts/render-diff.sh    # a diff is intended: print it, exit 0
 #   JOBS=8 scripts/render-diff.sh           # parallelism (default 4)
 #   TESTS_REF=tests scripts/render-diff.sh  # branch whose tests/ apps are overlaid (default: tests)
+#   STRICT=1 scripts/render-diff.sh         # a skipped chart (DEPFAIL identical in both trees) fails instead of being ignored (CI)
 #
 # Notes:
 #   - Release name = chart dir basename, namespace = parent dir name (as the ApplicationSets do).
@@ -86,7 +87,8 @@ for f in "$tmp"/out-cand/*.fail "$tmp"/out-base/*.fail; do
   n=$(basename "$f")
   case "$f" in "$tmp"/out-base/*) [ -e "$tmp/out-cand/$n" ] && continue ;; esac
   if [ -e "$tmp/out-base/$n" ] && [ -e "$tmp/out-cand/$n" ] && cmp -s "$tmp/out-base/$n" "$tmp/out-cand/$n"; then
-    skipped=$((skipped + 1)); head -2 "$f" >&2
+    if [ -n "${STRICT:-}" ]; then fails=$((fails + 1)); else skipped=$((skipped + 1)); fi
+    head -2 "$f" >&2
   else
     fails=$((fails + 1)); head -5 "$f" >&2
   fi

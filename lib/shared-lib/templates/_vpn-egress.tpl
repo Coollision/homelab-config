@@ -35,7 +35,8 @@ ip -4 route
 {{- $iface := $e.interface | default "net1" -}}
 {{- $net := dict "name" (printf "%s-vlan60" $full) "interface" $iface "mac" $e.mac "dhcpHostname" ($e.hostname | default (printf "_stub_%s-vpn" $full)) "parentInterface" ($e.parentInterface | default "vlan60") "nodeLabelKey" ($e.nodeLabelKey | default "vlan60-trunk") "type" "macvlan" "mode" "bridge" "acceptRa" false "ipam" (dict "type" "dhcp") -}}
 {{- $_ := set $vals "multusNetworks" (prepend ($vals.multusNetworks | default list) $net) -}}
-{{- $init := dict "name" "vpn-route" "image" ($e.image | default "busybox:1.38") "command" (list "sh" "-c") "args" (list (include "shared-lib.vpnEgress.script" (dict "iface" $iface))) "securityContext" (dict "runAsUser" 0 "runAsGroup" 0 "capabilities" (dict "add" (list "NET_ADMIN"))) -}}
+{{- $defaultImage := "busybox:1.38" -}}{{- /* renovate: datasource=docker depName=busybox */ -}}
+{{- $init := dict "name" "vpn-route" "image" ($e.image | default $defaultImage) "command" (list "sh" "-c") "args" (list (include "shared-lib.vpnEgress.script" (dict "iface" $iface))) "securityContext" (dict "runAsUser" 0 "runAsGroup" 0 "capabilities" (dict "add" (list "NET_ADMIN"))) -}}
 {{- $_ := set $vals "initContainers" (prepend ($vals.initContainers | default list) $init) -}}
 {{- $dns := $e.dns | default "cluster" -}}
 {{- if eq $dns "technitium" -}}

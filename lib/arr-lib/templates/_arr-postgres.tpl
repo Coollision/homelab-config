@@ -34,7 +34,7 @@
 
 {{- define "arr-lib.arrPostgresInitContainer" -}}
 - name: {{ include "helm.fullname" . }}-wait-postgres
-  image: {{ .Values.arrXmlPostgres.waitImage | default "postgres:16-alpine" }}
+  image: {{ .Values.arrXmlPostgres.waitImage | default "postgres:16-alpine" }}{{- /* renovate: datasource=docker depName=postgres */}}
   imagePullPolicy: {{ .Values.arrXmlPostgres.waitImagePullPolicy | default "IfNotPresent" }}
   command:
     - /bin/sh

@@ -40,8 +40,7 @@ env:
         name: {{ $value.configMapKeyRef.name }}
         key: {{ $value.configMapKeyRef.key }}
     {{- else }}
-    # Invalid configuration for {{ $key }}
-    value: "INVALID_CONFIGURATION"
+    {{- fail (printf "config.%s: a map value must be {secretKeyRef: {name, key}} or {configMapKeyRef: {name, key}}" $key) }}
     {{- end }}
   {{- end }}
 {{- end }}

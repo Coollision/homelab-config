@@ -7,8 +7,21 @@
     "managerFilePatterns": ["/\\.yaml$/"],
     "ignorePaths": ["lib/**"]
   },
+  "customManagers": [
+    {
+      "customType": "regex",
+      "description": "Images hardcoded in the Helm library templates (busybox in _vpn-egress.tpl, alpine/k8s in _imagePreSync.yaml, postgres in arr-lib); each carries a `renovate:` template comment right after the version",
+      "managerFilePatterns": ["/^lib\\/.+\\.(tpl|yaml)$/"],
+      "matchStrings": [":(?<currentValue>[0-9][^\\s\"'{}]*)[\"']?\\s*-?(?:\\}\\})?\\s*\\{\\{-? /\\* renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s*]+) \\*/ ?-?\\}\\}"]
+    }
+  ],
   "ignorePaths": ["**/disabled-*/**"],
   "packageRules": [
+    {
+      "description": "Images in lib/ templates fan out to every dependent app: PR only, never automerge",
+      "matchFileNames": ["lib/**"],
+      "automerge": false
+    },
     {
       "description": "whisper.cpp - digest pinned on purpose (Intel Vulkan accuracy); ghcr digest lookup fails, bumps are manual after scripts/voice-bench",
       "matchPackageNames": ["ghcr.io/ggml-org/whisper.cpp"],
