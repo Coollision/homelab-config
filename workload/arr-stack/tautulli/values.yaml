@@ -11,7 +11,7 @@ resources:
     memory: 128Mi
   limits:
     cpu: 500m
-    memory: 160Mi
+    memory: 256Mi
 profile: linuxserver
 ingress_internal:
   host: tautulli.<secret:kv/data/shared/domains~local>
