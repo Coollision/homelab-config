@@ -21,13 +21,19 @@ argo-cd:
       server.default.logout.url: https://argocd.<secret:kv/data/shared/domains~domain>/
       application.resourceTrackingMethod: annotation
       resource.exclusions: |
-        # ### Network resources created by the Kubernetes control plane and excluded to reduce the number of watched events and UI clutter
-        # - apiGroups:
-        #   - ''
-        #   - discovery.k8s.io
-        #   kinds:
-        #   - Endpoints
-        #   - EndpointSlice
+        ### Control-plane generated objects nobody deploys from git: they churn on every pod/node change, so they only
+        ### cost controller memory (cache) and watch events. Endpoints is deliberately NOT excluded: kube-prometheus-stack
+        ### manages the control-plane exporter Endpoints. Measured 2026-12-06: 2691 cached objects, of which 209 Events
+        ### and 119 EndpointSlices (see wiki known-issues, argocd-application-controller-oom).
+        - apiGroups:
+          - discovery.k8s.io
+          kinds:
+          - EndpointSlice
+        - apiGroups:
+          - ''
+          - events.k8s.io
+          kinds:
+          - Event
         ### Internal Kubernetes resources excluded reduce the number of watched events
         - apiGroups:
           - coordination.k8s.io
@@ -75,10 +81,16 @@ argo-cd:
           - BackgroundScanReport
           - ClusterBackgroundScanReport
           - UpdateRequest
-        ### Longhorn backup/snapshot resources are runtime data and should not be pruned by GitOps
+        ### Longhorn runtime data (not rendered from git; Volume and ShareManager stay watched for the health checks
+        ### below). Replica/Engine/Setting/VolumeAttachment/Orphan alone were ~330 cached, constantly updating objects.
         - apiGroups:
           - longhorn.io
           kinds:
+          - Replica
+          - Engine
+          - Setting
+          - VolumeAttachment
+          - Orphan
           - Snapshot
           - Backup
           - BackupVolume
@@ -283,12 +295,18 @@ argo-cd:
               operator: NotIn
               values:
               - rpi
+    env:
+      # Soft cap for the Go runtime (~87% of limits.memory). Working set is a GC sawtooth (580-1010Mi), so the peaks
+      # are mostly garbage; a lower cap makes the GC run earlier instead of the kernel OOMKilling at the limit.
+      # Keep in sync with limits.memory. The "MiB" unit is required ("Mi" is invalid). See wiki known-issues.
+      - name: GOMEMLIMIT
+        value: "980MiB"
     resources:
       requests:
-        memory: 768Mi
+        memory: 845Mi
         cpu: 100m
       limits:
-        memory: 1024Mi
+        memory: 1126Mi
         cpu: 1000m
 
   server:

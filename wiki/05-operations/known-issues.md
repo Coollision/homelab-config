@@ -43,9 +43,15 @@ index every time, not the network cost of downloading it.
 around 530 Mi). The repo-server and its rendering sidecar had 0 restarts, so this is not the
 [repo-server OOM](#argocd-repo-server-oom) above.
 
-**Status:** open, not fixed. Likely fix: raise the controller memory limit in the `argocd/` chart values (watch
-that the nodes with little free memory can take it, see [node memory asymmetry](#node-memory-asymmetry)). Re-check
-the restart counter after any change.
+**Status:** mitigated 2026-12-06, re-check the restart counter after a week. The working set is a Go GC sawtooth
+(580-1010Mi over 7 days, 7 restarts), not a leak. The controller limit went from 1024Mi to 1126Mi (request 845Mi) and
+`GOMEMLIMIT=980MiB` was added in the `argocd/` chart values so the GC runs earlier. Keep `GOMEMLIMIT` at about 87% of the
+limit and spell the unit `MiB`. The controller cache held 2691 objects, so `resource.exclusions` now also skips
+`EndpointSlice`, `Event` (core and `events.k8s.io`) and the Longhorn runtime kinds `Replica`, `Engine`, `Setting`,
+`VolumeAttachment`, `Orphan` (about 660 objects that churn constantly and are never deployed from git). Do **not**
+exclude `Endpoints` (kube-prometheus-stack manages those) or Longhorn `Volume`/`ShareManager` (health checks use
+them). If OOMKills continue, raise the limit to 1152Mi or more. Watch that the nodes with little free memory can take
+it, see [node memory asymmetry](#node-memory-asymmetry).
 
 ### ArgoCD's manifest cache doesn't always bust on `refresh=hard` {#argocd-manifest-cache-doesnt-bust}
 
