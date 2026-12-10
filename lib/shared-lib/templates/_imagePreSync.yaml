@@ -83,7 +83,7 @@ spec:
       serviceAccountName: image-cache-wait-sa
       containers:
       - name: image-cache-wait
-        image: docker.io/alpine/k8s:1.37.1{{- /* renovate: datasource=docker depName=alpine/k8s */}}
+        image: docker.io/alpine/k8s:1.37.3{{- /* renovate: datasource=docker depName=alpine/k8s */}}
         command: ["sh", "-c", "until kubectl -n {{ .Release.Namespace }} get imagecaches.kubefledged.io {{ include "helm.fullname" . }}-image-cache -o json | jq -e '.status.status != \"Processing\"' > /dev/null; do echo 'waiting for image cache to be ready'; sleep 10; done"]
       restartPolicy: Never
 {{- end }}
