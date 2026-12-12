@@ -1,7 +1,7 @@
 deployment:
   image:
     repository: rhasspy/wyoming-piper
-    tag: 2.5.4
+    tag: 2.5.6
   ports:
     piper-port: 10200
   args:
