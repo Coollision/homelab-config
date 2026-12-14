@@ -1,7 +1,7 @@
 statefulset:
   image:
     repository: linuxserver/bazarr
-    tag: 1.6.2
+    tag: 1.6.3
   ports:
     web: 6767
 
