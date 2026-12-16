@@ -51,6 +51,7 @@ nav:
       - 06-todo/ansible-housekeeping.md
       - 06-todo/music-stack.md
       - 06-todo/k3s-tuning.md
+      - 06-todo/zram.md
       - 06-todo/plex-migration.md
       - 06-todo/registry-mirror.md
       - 06-todo/zot-registry-mirror.md
