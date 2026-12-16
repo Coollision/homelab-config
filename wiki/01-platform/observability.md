@@ -159,7 +159,12 @@ and is used by both Alertmanager and Grafana provisioning.
 - *UPS* (`nut.alerts`): unchanged.
 - *Logs*: failed NAS sign-ins (>4 in 10 min), error surge (>400 error lines/15 min **and** ≥5× the same
   window yesterday), volume surge (>40 k lines/15 min **and** ≥4× yesterday). Relative thresholds
-  because several healthy workloads log ~100 errors per 15 min permanently.
+  because several healthy workloads log ~100 errors per 15 min permanently. The error-surge query
+  ignores two known benign sources: CNPG Postgres lines with `error_severity` LOG/INFO/NOTICE (the regex
+  otherwise matches the JSON key `error_severity` in *every* Postgres line; seen 2026-12: bazarr 1.6.3
+  drops TLS handshakes nightly 03:05-03:30 UTC, ~3k lines/15 min, harmless) and Longhorn
+  `snapshot-concurrent-limiter` warnings (nightly ~2 min at 03:30 UTC, engines of scaled-to-zero volumes
+  have no address).
 - `CPUThrottlingHigh` is disabled (`defaultRules.disabled`): info-level and constantly firing for
   scale-to-zero apps; it never required action.
 

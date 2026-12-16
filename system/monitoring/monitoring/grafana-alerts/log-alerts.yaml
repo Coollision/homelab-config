@@ -151,7 +151,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` [15m]))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` [15m]))'
               queryType: instant
               refId: A
           - refId: B
@@ -160,7 +160,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` [15m] offset 1d))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` [15m] offset 1d))'
               queryType: instant
               refId: B
           - refId: C
