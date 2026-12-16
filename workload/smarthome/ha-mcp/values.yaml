@@ -1,7 +1,7 @@
 deployment:
   image:
     repository: ghcr.io/homeassistant-ai/ha-mcp
-    tag: 9.3.0
+    tag: 9.5.0
   # Run the OAuth 2.1 transport instead of the default stdio transport.
   # Each client logs in via a browser consent flow (Dynamic Client Registration)
   # and gets its own revocable token. Passed as args (= docker CMD) so the image's
