@@ -98,7 +98,11 @@ config:
   TZ: Europe/Brussels
 resources:
   requests:
-    cpu: 1500m
+    # 750m, not 1500m: the GPU does the heavy lifting (no CPU limit, so bursts still work), and 1500m left
+    # a mini node with no room for a second Longhorn instance-manager (456m) during Longhorn upgrades. Old and
+    # new instance-managers coexist per node for a long time, so this headroom must be permanent. Without it
+    # volumes on that node stay stuck in "attaching".
+    cpu: 750m
     memory: 2Gi
   limits:
     memory: 3Gi
