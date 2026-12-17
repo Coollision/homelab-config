@@ -49,8 +49,9 @@
       Friday deal and SABnzbd (plus qBittorrent) runs as a trial from the `tests` branch, see
       [Media stack](../03-media-stack/overview.md#download-clients). Left: promote the trial apps from `tests` and retire
       Download Station once its queue is empty.
-- [ ] **ESPHome 2026.9.0 OTA migration: the Christmas-village device is still pending.** Only bring it up in the
-      weeks before Christmas.
+- [x] **ESPHome 2026.9.0 OTA migration: the Christmas-village device.** Done 2026-12-16: `kerstdorp` (2025.12.6) got a
+      one-time plaintext OTA with its legacy `ota: password:` (taken from the device's git history), then a second OTA
+      with `encryption:` restored. Now on 2026.11.3, encrypted OTA, config hash matches, HA entities are back.
 - [ ] **Storage operator leftovers** (from the 2026-10-31 build report; check each against the live chart first): pin the
       `crazymax/samba` image (rolls the SMB pod), reconcile the Service in place instead of create-only, drop the
       deprecated config keys and the polling mode, remove the unused reclaimer webhook value, and decide whether the

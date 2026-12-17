@@ -25,7 +25,9 @@ the step-by-step API runbook in `docs/dns-bootstrap.md`, and the non-obvious clu
   (RFC 2136 updates from Ansible via TSIG), the cluster zone (DNSSEC-signed, carries the
   DANE/TLSA records the cluster trusts), reverse zones, plus read-only secondaries of a few
   legacy zones.
-- **Everything else** is forwarded over DoT (TLS) to two public resolvers, with DNSSEC
+- **Everything else** is forwarded over DoT (TLS) to two public resolvers (Quad9 and AdGuard
+  *unfiltered*; Cloudflare 1.1.1.1 was dropped 2026-12-16 because it leaves Belgium on 2027-01-02
+  after a court-ordered DNS block, see [Belgian resolver check](#dns-belgium-resolvers)), with DNSSEC
   validation done by Technitium itself. There is no plain-UDP fallback.
 - **Cloudflare** hosts the public view of the same domains: a wildcard CNAME to the tunnel
   (proxied), a handful of explicit names, and mail (MX/SPF/DKIM/DMARC). DNSSEC is on.
@@ -56,6 +58,29 @@ resolvers so it sees the *public* view, not the internal wildcard. That only wor
 the cluster nodes sit on VLAN 30, which is **excluded** from the DNAT redirect. If a node ever
 moves to a redirected VLAN, the self-check lands on Technitium, `_acme-challenge` resolves to
 the internal wildcard (no TXT) and renewals stall silently.
+
+## Belgian resolver check (2026-12-16) {#dns-belgium-resolvers}
+
+A Brussels court ordered Cloudflare, Google and Cisco to block piracy domains on their public
+resolvers. Cloudflare answers Belgian clients with a DNS error from **2027-01-02**, OpenDNS stops
+around 2026-12-17, Google (8.8.8.8) complies by filtering. Quad9 left France in 2026-11 over a
+similar order, so it is not guaranteed either.
+
+- **Forwarders now:** `dns.quad9.net:853` + `unfiltered.adguard-dns.com:853` (DoT, set via API,
+  cluster-synced; the `DNS_SERVER_FORWARDERS` env is only the first-boot seed). Mullvad DoT timed
+  out from the cluster and Control D worked but was left out; both are spare candidates.
+- **cert-manager** self-check uses `8.8.8.8` + `9.9.9.9` (was 1.1.1.1).
+- **Plan B** if another upstream disappears: clear the forwarders so Technitium recurses from the
+  root servers itself (needs outbound 53 from all nodes, slower cold queries, upstream traffic
+  unencrypted).
+- **Gateways (changed 2026-12-16 via the UniFi API):** WAN DNS on both gateways no longer lists
+  1.1.1.1 (now Quad9 + Google); the main-site Default network and the remote-site IOT network hand
+  out Technitium via DHCP instead of the gateway. Guest stays on the gateway on purpose (the
+  Hotspot zone cannot reach the server VLAN). Gateway-local `resolv.conf.d` for the two ISP TV
+  VLAN sub-interfaces still holds a stale 1.1.1.1 (not used by the main dnsmasq). The WAN health
+  probes (dpinger) still ping 1.1.1.1; change the target in the Network app.
+- **Re-test:** from a pod (`dig @<ip>`, `dig +tls`, `id.server` for the Cloudflare colo) and inside
+  the Technitium pods (`dig @127.0.0.1`, `dnssec-failed.org` must SERVFAIL).
 
 ## Record review (2026-11-05) {#dns-record-review}
 

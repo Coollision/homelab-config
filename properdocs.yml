@@ -60,6 +60,7 @@ nav:
       - 06-todo/ups-shutdown-overview.md
       - 06-todo/ups-graceful-shutdown.md
       - 06-todo/bazarr-subtitle-gaps.md
+      - 06-todo/longhorn-sleeping-volume-backups.md
       - 06-todo/unifi-os6-recheck.md
       - 06-todo/windmill-pilot.md
       - 06-todo/claude-agent-gateway.md
