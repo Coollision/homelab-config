@@ -51,3 +51,8 @@ storage:
   - mountPath: /app/static/minifigures
     type: emptyDir
     nameSuffix: minifigures
+
+# Opened a few times a week at most, so it sleeps after an hour idle; the first visit pays the wake delay.
+scaleToZero:
+  enabled: true
+  sessionDuration: 1h

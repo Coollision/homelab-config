@@ -23,7 +23,7 @@ A LEGO collection tracker (sets, parts, minifigures via the Rebrickable API). It
 supports a plain SQLite file, so it does **not** use the shared CNPG Postgres clusters; the
 database and the downloaded theme/retired-set CSVs live on a small Longhorn volume. Uploaded
 instruction PDFs get their own Longhorn volume; the set/part/minifigure images are
-re-fetched from Rebrickable and sit on `emptyDir`. Internal-only (secure ingress). Needs the
+re-fetched from Rebrickable and sit on `emptyDir`. Internal-only (secure ingress) and enrolled in Sablier scale-to-zero (1h idle window). Needs the
 Vault key `kv/workload/apps/bricktracker` → `rebrickable-api-key`. Image is pinned: minor
 upgrades can require a one-off database migration (Admin → Database), so read the release
 notes before bumping.

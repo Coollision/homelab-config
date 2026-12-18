@@ -84,7 +84,7 @@ idle web-UI Deployments to zero replicas and wake them on the next incoming requ
 One shared Sablier controller serves every enrolled app.
 
 **Currently enrolled** (via `shared-lib`'s `scaleToZero` block unless noted; default idle
-timeout 30m): echo (test app, 2m), CloudBeaver, PeaNUT, vscode-server (1h), ESPHome
+timeout 30m): echo (test app, 2m), CloudBeaver, PeaNUT, BrickTracker (1h), vscode-server (1h), ESPHome
 (3h — deliberately long to avoid interrupting batch firmware updates), ha-mcp (blocking
 wait, 2m timeout), kubernetes-mcp-server, Longhorn UI, and the ArgoCD server itself (the
 last three via hand-wired label patches since their upstream charts have no
