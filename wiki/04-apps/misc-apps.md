@@ -17,6 +17,17 @@ both internally and externally.
 **Deliberately excluded from Sablier scale-to-zero** — it was tried, but the app is used
 often enough that the wake delay wasn't worth the memory savings, so it was reverted.
 
+## BrickTracker — `workload/apps/bricktracker`
+
+A LEGO collection tracker (sets, parts, minifigures via the Rebrickable API). It only
+supports a plain SQLite file, so it does **not** use the shared CNPG Postgres clusters; the
+database and the downloaded theme/retired-set CSVs live on a small Longhorn volume. Uploaded
+instruction PDFs get their own Longhorn volume; the set/part/minifigure images are
+re-fetched from Rebrickable and sit on `emptyDir`. Internal-only (secure ingress). Needs the
+Vault key `kv/workload/apps/bricktracker` → `rebrickable-api-key`. Image is pinned: minor
+upgrades can require a one-off database migration (Admin → Database), so read the release
+notes before bumping.
+
 ## ke-wedding-geocache — `workload/apps/ke-wedding-geocache`
 
 A small self-built web app (image on GHCR), exposed both internally and externally.
