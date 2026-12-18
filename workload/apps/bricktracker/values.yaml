@@ -4,7 +4,7 @@ statefulset:
   image:
     repository: gitea.baerentsen.space/frederikbaerentsen/bricktracker
     # pinned: 1.x minor bumps can require a one-off DB migration (Admin -> Database); read the release notes first
-    tag: 1.4.0
+    tag: 1.4.2
   ports:
     http: 3333
 
