@@ -1,0 +1,48 @@
+# BrickTracker (LEGO set/part tracker). Plain SQLite file on its own volume: the app has no Postgres/MariaDB
+# support, so it deliberately does NOT use the shared CNPG clusters. See wiki/04-apps/misc-apps.md.
+statefulset:
+  image:
+    repository: gitea.baerentsen.space/frederikbaerentsen/bricktracker
+    # pinned: 1.x minor bumps can require a one-off DB migration (Admin -> Database); read the release notes first
+    tag: 1.5.0
+  ports:
+    http: 3333
+
+config:
+  TZ: Europe/Brussels
+  # BrickTracker reads BK_TIMEZONE (default UTC), not TZ
+  BK_TIMEZONE: Europe/Brussels
+  # BK_DOMAIN_NAME deliberately unset: behind a reverse proxy it enables strict CORS checks that break Socket.IO (1.4.0 release notes)
+  BK_REBRICKABLE_API_KEY: <secret:kv/data/workload/apps/bricktracker~rebrickable-api-key>
+
+# tcpSocket (no path): not verified that / answers unauthenticated without a redirect. Without a probe the pod is
+# "ready" at container start and Sablier's wake page could redirect to a 502 while the app still initialises.
+probes:
+  preset: slow-start
+  port: http
+
+resources:
+  requests:
+    cpu: 10m
+    memory: 128Mi
+  limits:
+    memory: 384Mi
+
+ingress_internal_secure:
+  host: bricktracker.<secret:kv/data/shared/domains~domain>
+homepage:
+  group: Tools
+  icon: mdi-lego
+  description: LEGO collection tracker
+
+storage:
+  # Since 1.3 all user data lives under /app/data (db, CSVs, set/part/minifig images, uploaded
+  # instructions), so one volume covers everything; the defaults need no BK_*_PATH overrides.
+  - mountPath: /app/data
+    size: 5Gi
+    type: longhorn
+
+# Opened a few times a week at most, so it sleeps after an hour idle; the first visit pays the wake delay.
+scaleToZero:
+  enabled: true
+  sessionDuration: 1h
