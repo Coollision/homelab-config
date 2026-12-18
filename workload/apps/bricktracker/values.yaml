@@ -10,8 +10,16 @@ statefulset:
 
 config:
   TZ: Europe/Brussels
-  BK_DOMAIN_NAME: https://bricktracker.<secret:kv/data/shared/domains~domain>
+  # BrickTracker reads BK_TIMEZONE (default UTC), not TZ
+  BK_TIMEZONE: Europe/Brussels
+  # BK_DOMAIN_NAME deliberately unset: behind a reverse proxy it enables strict CORS checks that break Socket.IO (1.4.0 release notes)
   BK_REBRICKABLE_API_KEY: <secret:kv/data/workload/apps/bricktracker~rebrickable-api-key>
+
+# tcpSocket (no path): not verified that / answers unauthenticated without a redirect. Without a probe the pod is
+# "ready" at container start and Sablier's wake page could redirect to a 502 while the app still initialises.
+probes:
+  preset: slow-start
+  port: http
 
 resources:
   requests:
@@ -24,7 +32,7 @@ ingress_internal_secure:
   host: bricktracker.<secret:kv/data/shared/domains~domain>
 homepage:
   group: Tools
-  icon: https://gitea.baerentsen.space/FrederikBaerentsen/BrickTracker/raw/branch/master/static/brick.png
+  icon: mdi-lego
   description: LEGO collection tracker
 
 storage:

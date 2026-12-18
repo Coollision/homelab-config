@@ -22,10 +22,13 @@ often enough that the wake delay wasn't worth the memory savings, so it was reve
 A LEGO collection tracker (sets, parts, minifigures via the Rebrickable API). It only
 supports a plain SQLite file, so it does **not** use the shared CNPG Postgres clusters; the
 database, CSVs, images and uploaded instruction PDFs all live on one Longhorn volume
-mounted at `/app/data` (the single data folder since 1.3). Internal-only (secure ingress) and enrolled in Sablier scale-to-zero (1h idle window). Needs the
-Vault key `kv/workload/apps/bricktracker` → `rebrickable-api-key`. Image is pinned: minor
-upgrades can require a one-off database migration (Admin → Database), so read the release
-notes before bumping.
+mounted at `/app/data` (the single data folder since 1.3). Internal-only (secure ingress)
+and enrolled in Sablier scale-to-zero (1h idle window), with a TCP readiness probe so the
+wake page only redirects once the app listens. `BK_DOMAIN_NAME` is deliberately unset (it
+breaks Socket.IO behind a proxy) and the timezone is set with `BK_TIMEZONE`, not `TZ`.
+Needs the Vault key `kv/workload/apps/bricktracker` → `rebrickable-api-key`. Image is
+pinned: minor upgrades can require a one-off database migration (Admin → Database), so
+read the release notes before bumping.
 
 ## ke-wedding-geocache — `workload/apps/ke-wedding-geocache`
 
