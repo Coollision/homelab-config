@@ -8,6 +8,16 @@ statefulset:
   ports:
     http: 3333
 
+# A fresh volume has no sub-folders and the app does not create them: importing a set fails with
+# "No such file or directory: /app/data/sets/<set>.jpg". Same image so the folders get the app's own user.
+initContainers:
+  - name: create-data-folders
+    image: gitea.baerentsen.space/frederikbaerentsen/bricktracker:1.5.0
+    command: ["/bin/sh", "-c", "mkdir -p /app/data/sets /app/data/parts /app/data/minifigures /app/data/instructions"]
+    volumeMounts:
+      - name: bricktracker
+        mountPath: /app/data
+
 config:
   TZ: Europe/Brussels
   # BrickTracker reads BK_TIMEZONE (default UTC), not TZ
