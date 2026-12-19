@@ -91,9 +91,51 @@ Never touch non-`agent-*` worktrees (e.g. a long-lived `orphan/*` checkout).
 4. **Excluded**: no-merge-base branches, BLOCKED renders.
 5. **Pre-merge / post-rollout actions** collected in one place.
 
-Offer to delete the redundant remote bump branches after the merge.
+End by asking for approval to land the batch (step 7). Never land without it.
+
+## 7. Land it (only after the user explicitly approves)
+
+Preconditions: validation OK, report given, user said go. Approval for the batch is not approval for anything outside it.
+
+```bash
+git checkout master && git pull --ff-only
+git merge --ff-only chore/renovate-batch-<date>     # must fast-forward; if not, rebase the batch branch, re-validate, ask again
+git push                                            # plain push, never force
+```
+
+Then clean up the bump branches **whose change is now in master** (they are not git-merged because we used file checkout, so verify by content: `git diff master origin/<branch> -- <file>` shows no remaining bump difference):
+
+```bash
+git push origin --delete renovate/<branch>          # only the ones landed; keep excluded/NEEDS-ATTENTION branches
+git branch -d chore/renovate-batch-<date>           # local batch branch
+git fetch --prune
+```
+
+Then continue with step 8 (follow the rollout).
+
+- Leave excluded branches (NEEDS-ATTENTION, BLOCKED, orphan/no-merge-base) untouched and say which remain.
+- Renovate may recreate a branch if a bump is still pending; that is fine.
+- If the identifier pre-push hook blocks, fix the commits; no `SKIP_IDENTIFIER_SCAN` unless the user says so.
+
+## 8. Follow the rollout (after the push)
+
+Landing is not done until the apps are healthy. Read-only checks from the laptop; GitOps rules still apply (no live patch/scale). Delegate noisy log reading to `cluster-sweep` / `log-fetcher` (Haiku); conclude yourself or via `cluster-investigator`.
+
+1. **Sync + health** per touched app (ArgoCD app name = dir basename):
+   `argocd app get <app>` or `kubectl -n argocd get app <app> -o jsonpath='{.status.sync.status} {.status.health.status} {.status.sync.revision}'`. Revision must equal the pushed commit; if the change isn't live see skill `gitops-debug` (stale render).
+2. **Rollout**: `kubectl -n <ns> rollout status <kind>/<name> --timeout=180s`, then `kubectl -n <ns> get pods` (Ready, restarts 0, new image: `-o jsonpath='{..image}'`).
+3. **Logs**: `kubectl -n <ns> logs <pod> --tail=100` (or `/loki-logs`); look for errors, panics, migration failures, OOMKilled (`kubectl describe pod`), config-parse errors. A pod that is already gone: Loki.
+4. **Smoke test** the service itself, from the laptop, read-only: an HTTP call to its internal URL for a 200/expected status (`curl -sS -o /dev/null -w '%{http_code}\n' https://<host>`; host from the app's values, never write it to tracked files), or the app-specific check from the verdict's pre-merge/post-rollout actions (certificates Ready, MCP tool list, Home Assistant devices, tunnel reconnect, Loki receiving logs).
+5. **Verdict per app**: HEALTHY | DEGRADED (what + log line) | ROLLED-OUT-BUT-UNVERIFIED (needs a manual check, say which). Wait up to ~5 min per app before calling it stuck; re-check once.
+
+Rules:
+- Things needing a human (UI login, audio playback, Sonos/AirPlay) go in a short checklist for the user, not guessed.
+- On a failure: report, propose the fix as a git change (revert commit or values tweak); never `kubectl patch`, and no revert/force-push without asking. Longhorn/DB actions need explicit OK.
+- Finish with one table: app · sync · pods · logs · smoke test · verdict.
 
 ## Gotchas
+
+- **Stale local Helm repo index**: `helm dependency update` failing with "can't get a valid version" on a fresh version means run `helm repo update` first; not a real failure.
 
 - **GitOps self-heal**: ArgoCD reverts live `kubectl patch` in seconds; verification means render (or CI), not live edits.
 - **DB-bearing apps** (n8n, Postgres operators, etc.): a minor bump can carry an irreversible migration; flag a pre-rollout DB snapshot even when render is clean.
