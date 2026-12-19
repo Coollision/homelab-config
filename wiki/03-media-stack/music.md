@@ -51,7 +51,7 @@ connections that a sleeping pod cannot answer).
 
 ## Music Assistant
 
-Image `ghcr.io/music-assistant/server`, pinned to a stable 2.10.x tag (beta 2.11.0b2 had a Sonos
+Image `ghcr.io/music-assistant/server`, pinned to a stable tag, currently 2.11.x (the 2.11.0 betas had a Sonos
 regression). Ports: **8095** (UI, API, websocket) and **8097** (stream server).
 
 ### The network leg, and why it is mandatory
