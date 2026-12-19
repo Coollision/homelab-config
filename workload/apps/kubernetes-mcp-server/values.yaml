@@ -18,7 +18,7 @@ kubernetes-mcp-server:
 
   image:
     # Pin the image (chart default is :latest). Bump alongside the chart version.
-    version: "v0.0.62"
+    version: "v0.2.0"
 
   # Server settings → rendered into /etc/kubernetes-mcp-server/config.toml
   config:

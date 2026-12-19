@@ -3,7 +3,7 @@
 deployment:
   image:
     repository: lscr.io/linuxserver/code-server
-    tag: "4.146.0"
+    tag: "4.151.0"
   ports:
     web: 8443
 
