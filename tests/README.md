@@ -10,6 +10,8 @@ When an app is ready to move to production (`system/` or `workload/` on `master`
 
 1. **Copy** the app folder to its new location on `master` (e.g. `system/storage/longhorn/`) and push.
 
+> **Order matters.** While the app's dir still exists on the `tests` branch, the `tests` set re-adds the ownerReference and the finalizer (the `tests` set now has `applicationsSync: create-update` + `preserveResourcesOnDeletion: true`, so it never deletes Applications). Remove the test dir from the `tests` branch (the Application stays), wait ~6 min, then remove the ownerReference.
+
 2. **Remove the ownerReference** from the Application so the `tests` ApplicationSet releases control:
 
    ```bash
