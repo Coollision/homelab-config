@@ -127,7 +127,7 @@ free route to Dutch and Flemish content that general indexers rarely carry.
 
 ## Download clients (SABnzbd + qBittorrent) {#download-clients}
 
-Trial deployment from the `tests` branch (`tests/arr-stack/sabnzbd`, `tests/arr-stack/qbittorrent`), replacing Synology
+Production deployment (`workload/arr-stack/sabnzbd`, `workload/arr-stack/qbittorrent`), replacing Synology
 Download Station, which cannot unpack or handle passworded Usenet sets (RAR sets were left unextracted, so Sonarr/Radarr
 could not import them). Both run as linuxserver images (`PUID/PGID 1000`, no `securityContext`), internal ingress only,
 a 1Gi Longhorn config volume each, and mount the same `arr-stack-downloads` claim at `/data/downloads` as the arrs, so
