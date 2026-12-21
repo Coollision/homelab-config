@@ -193,15 +193,24 @@ removes stalled, failed, slow and metadata-stuck items (optionally blocklisting 
 search). It never touches the media files: keep **Malware Blocker**, **Download Cleaner** (seeding / hardlink
 handling) and any unlinked/orphan handling disabled until that is decided deliberately.
 
-Like the arrs, its settings live only in its own config volume (not in git), set once in the UI:
+Like the arrs, its settings live only in its own config volume (not in git). They were applied once through its API
+(`/api/auth/setup/*`, `/api/configuration/*`, `/api/queue-rules/*`); the UI login is in Vault
+`kv/workload/arr-stack/cleanuparr` (`user`, `password`). Reapply after a config volume loss:
 
-- Arr instances: `http://sonarr-service:8989`, `radarr-service:7878`, `lidarr-service:8686`, API keys from Vault
-  `kv/workload/arr-stack/<app>~api-key`.
-- Download clients: qBittorrent `http://qbittorrent-service:8080` and SABnzbd `http://sabnzbd-service:8080`. Their
-  NetworkPolicies already allow ingress from the namespace. Both have a host check: qBittorrent wants the `Host`
-  `qbittorrent-service`, SABnzbd needs `sabnzbd-service` in `host_whitelist` (already there).
-- Start with **dry run / only logging** if the UI offers it, and begin with conservative rules (stalled for several
-  strikes, failed import, slow only after a long grace period). Reapply after a config volume loss.
+- Arr instances: Sonarr (API version 4), Radarr (6), Lidarr (3) on `http://<app>-service:<port>`, API keys from Vault
+  `kv/workload/arr-stack/<app>~api-key`. Failed-import strikes: 5 per arr.
+- Download clients: qBittorrent `http://qbittorrent-service:8080` and SABnzbd `http://sabnzbd-service:8080`, credentials
+  from their Vault entries. Their NetworkPolicies already allow ingress from the namespace.
+- Queue cleaner: every 10 minutes. Stall rule for **public** torrents only (6 strikes, reset on progress), errored
+  3 strikes, stuck on metadata 5 strikes, failed import 5 strikes. Private torrents are ignored and never deleted from
+  the client. Strikes expire after 24 h without a hit (`strikeInactivityWindowHours`).
+- Off on purpose: Seeker (it would trigger searches in the arrs), Malware Blocker, Download Cleaner, Blacklist sync,
+  slow rule. Enable one by one only after deciding it deliberately.
+- **Auth is off** (`general.auth.disableAuthForLocalAddresses`): Traefik reaches the pod from a private address, so
+  everyone who can reach the internal ingress is admin without logging in. Keep it off any external ingress: the UI
+  shows the arr and download-client credentials. The admin account stays in Vault for when auth is turned back on.
+- Dry run was on until the queues were checked (empty at setup time, so nothing was exercised yet). `general.dryRun`
+  switches it back on.
 
 ## Spotnet proxy (title normaliser) {#spotnet-proxy}
 
