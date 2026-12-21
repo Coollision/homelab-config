@@ -58,6 +58,19 @@ To onboard a device: set its syslog host to the LoadBalancer address (Vault key 
 hostname, and add a narrow UniFi policy IoT → Servers (UDP, that address, that port, source = that one device).
 Check the format first: another RFC 3164 sender needs its own listener or a format-specific one.
 
+**UniFi listener (`source="unifi"`, UDP :10555) and the PRI-less CEF events:** both UniFi consoles send here
+(the second site's console arrives through the site-to-site tunnel, so its source address is its own WAN address,
+not a LAN one). Alloy's syslog parser needs a `<PRI>` header; it picks the parser from the first byte (`<` = RFC 3164,
+a digit = octet counting) and rejects everything else as `invalid or unsupported framing. first byte: 'D'` (the `D`
+is the month of `Dec ...`; it was `N` in November). The UniFi Network app (not syslog-ng) emits its own events in CEF
+without a PRI when the SIEM **Contents** include the app events, about 1-2 per minute. Fix: in the console UI
+(Settings > CyberSecure > Traffic Logging > Activity Logging (Syslog) > SIEM Server) keep only Gateway, Access Points
+and Switches under Contents. That sets `rsyslogd.contents` and `log_all_contents=false`. Gateway firewall lines, systemd and
+`tv-m2u` come from syslog-ng and are unaffected; the CEF events only duplicated the firewall lines. Alloy has no
+option to accept a PRI-less message, so a console with every box ticked brings the warnings back (about 95/h).
+The Synology listener has `idle_timeout = "1h"` because the NAS sends only a few lines per hour; at 60s every
+idle connection logged an `i/o timeout` warning.
+
 **A real incident shaped the current label config:** CloudNativePG's pod labels once
 pushed a log stream past Loki's default 15-label-per-stream limit, silently dropping
 *all* Postgres logs with a 400 the retention/monitoring layer never surfaced as an
