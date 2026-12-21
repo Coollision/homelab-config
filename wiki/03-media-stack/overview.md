@@ -62,6 +62,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **slskd** | Soulseek client (music inbox) | config PVC + downloads subPaths | — |
 | **music-intake** | Tags and files finished slskd downloads into the music library | job-state PVC + downloads/music NFS | SQLite |
 | **Prefetcharr** | Pre-fetches upcoming episodes based on viewing progress | — (no Service, outbound-only) | — |
+| **Cleanuparr** | Removes stalled/failed/slow downloads from the arr queues and re-searches | config PVC | SQLite |
 | **Spotweb** | Spotnet index (Dutch and Flemish Usenet releases), exposes a Newznab API | none (stateless) | native Postgres (own DB and role) |
 | **spotnet-proxy** | Newznab title normaliser between Prowlarr and Spotweb | none (stateless, script in a ConfigMap) | — |
 
@@ -183,6 +184,24 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Cleanuparr (download queue cleanup) {#cleanuparr}
+
+`workload/arr-stack/cleanuparr`, internal ingress only (`cleanuparr.<domain>`), 1Gi Longhorn config volume, port 11011.
+Scope for now is **queue cleaning only**: it watches the Sonarr/Radarr/Lidarr queues and the two download clients and
+removes stalled, failed, slow and metadata-stuck items (optionally blocklisting the release and triggering a new
+search). It never touches the media files: keep **Malware Blocker**, **Download Cleaner** (seeding / hardlink
+handling) and any unlinked/orphan handling disabled until that is decided deliberately.
+
+Like the arrs, its settings live only in its own config volume (not in git), set once in the UI:
+
+- Arr instances: `http://sonarr-service:8989`, `radarr-service:7878`, `lidarr-service:8686`, API keys from Vault
+  `kv/workload/arr-stack/<app>~api-key`.
+- Download clients: qBittorrent `http://qbittorrent-service:8080` and SABnzbd `http://sabnzbd-service:8080`. Their
+  NetworkPolicies already allow ingress from the namespace. Both have a host check: qBittorrent wants the `Host`
+  `qbittorrent-service`, SABnzbd needs `sabnzbd-service` in `host_whitelist` (already there).
+- Start with **dry run / only logging** if the UI offers it, and begin with conservative rules (stalled for several
+  strikes, failed import, slow only after a long grace period). Reapply after a config volume loss.
 
 ## Spotnet proxy (title normaliser) {#spotnet-proxy}
 
