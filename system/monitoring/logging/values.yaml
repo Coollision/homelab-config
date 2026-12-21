@@ -270,7 +270,8 @@ alloy:
         // The limit protects the shared tenant ingestion rate from a runaway or spoofed sender.
         loki.process "iot" {
           stage.replace {
-            expression = "^(\\x{FEFF})" # the capture group is what gets replaced
+            // the capture group is what gets replaced
+            expression = "^(\\x{FEFF})"
             replace    = ""
           }
 
