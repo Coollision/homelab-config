@@ -236,7 +236,7 @@ alloy:
             address                         = "0.0.0.0:{{ .Values.syslogPorts.synologyTcp }}"
             protocol                        = "tcp"
             syslog_format                   = "rfc3164"
-            idle_timeout                    = "60s"
+            idle_timeout                    = "1h"
             use_incoming_timestamp          = false
             label_structured_data           = true
             labels = {
