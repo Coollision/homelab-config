@@ -45,9 +45,17 @@ dedicated `ServiceMonitor` per app.
 
 Loki (single-binary mode) + Grafana Alloy as the shipping agent, running as a DaemonSet
 that tails both the systemd journal (`/var/log/journal`) and **every pod's logs**
-cluster-wide. Two extra LoadBalancer-exposed syslog listeners feed the same Loki instance
+cluster-wide. Three extra LoadBalancer-exposed syslog listeners feed the same Loki instance
 from outside Kubernetes entirely: TCP :10514 for the Synology NAS, UDP :10555 for the
-UniFi controller.
+UniFi controller and UDP :10556 for IoT devices (EMS-ESP).
+
+**IoT listener (`source="iot"`, UDP :10556):** its own port because EMS-ESP sends RFC 5424
+(UTF-8 BOM, no app name) and one Alloy listener parses one format only, while the other two are RFC 3164.
+A `loki.process` stage strips the BOM and rate-limits the stream (about 20 lines/s, burst 100, excess dropped),
+so one runaway or spoofed sender cannot exhaust the tenant's shared ingestion limit. The `app` label is static.
+To onboard a device: set its syslog host to the LoadBalancer address (Vault key `syslog-ip`) and port 10556, give it a
+hostname, and add a narrow UniFi policy IoT → Servers (UDP, that address, that port, source = that one device).
+Check the format first: another RFC 3164 sender needs its own listener or a format-specific one.
 
 **A real incident shaped the current label config:** CloudNativePG's pod labels once
 pushed a log stream past Loki's default 15-label-per-stream limit, silently dropping

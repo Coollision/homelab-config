@@ -2,6 +2,7 @@ alloy:
   syslogPorts:
     synologyTcp: 10514 # Change this value to adjust the Synology syslog listener
     unifiUdp: 10555 # Change this value to adjust the Unifi syslog listener
+    iotUdp: 10556 # IoT devices (EMS-ESP): RFC 5424, own listener because it cannot share one with RFC 3164
   serviceMonitor:
     enabled: false
     additionalLabels:
@@ -41,6 +42,10 @@ alloy:
       - name: unifi-syslog
         port: 10555
         targetPort: 10555
+        protocol: UDP
+      - name: iot-syslog
+        port: 10556
+        targetPort: 10556
         protocol: UDP
     mounts:
       extra:
@@ -259,6 +264,40 @@ alloy:
 
           relabel_rules = loki.relabel.syslog_rules.rules
           forward_to    = [loki.write.default.receiver]
+        }
+
+        // IoT devices (EMS-ESP sends RFC 5424 with a BOM and no app name).
+        // The limit protects the shared tenant ingestion rate from a runaway or spoofed sender.
+        loki.process "iot" {
+          stage.replace {
+            expression = "^\\x{FEFF}"
+            replace    = ""
+          }
+
+          stage.limit {
+            rate  = 20
+            burst = 100
+            drop  = true
+          }
+
+          forward_to = [loki.write.default.receiver]
+        }
+
+        loki.source.syslog "iot" {
+          listener {
+            address                = "0.0.0.0:{{ .Values.syslogPorts.iotUdp }}"
+            protocol               = "udp"
+            syslog_format          = "rfc5424"
+            use_incoming_timestamp = false
+            labels = {
+              job    = "syslog",
+              source = "iot",
+              app    = "ems-esp",
+            }
+          }
+
+          relabel_rules = loki.relabel.syslog_rules.rules
+          forward_to    = [loki.process.iot.receiver]
         }
 syslogService:
   loadBalancerIP: <secret:kv/data/system/monitoring/logging~syslog-ip>
