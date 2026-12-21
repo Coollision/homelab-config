@@ -284,6 +284,14 @@ alloy:
             max_distinct_labels = 100
           }
 
+          // overall cap for the whole IoT stream: the hostname is sender-controlled, so the per-device
+          // limit alone can be sidestepped by spoofing hostnames
+          stage.limit {
+            rate  = 200
+            burst = 400
+            drop  = true
+          }
+
           forward_to = [loki.write.default.receiver]
         }
 
