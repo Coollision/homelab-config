@@ -275,10 +275,13 @@ alloy:
             replace    = ""
           }
 
+          // per sending device, so one chatty device cannot starve the others
           stage.limit {
-            rate  = 20
-            burst = 100
-            drop  = true
+            rate              = 20
+            burst             = 100
+            drop              = true
+            by_label_name     = "hostname"
+            max_distinct_labels = 100
           }
 
           forward_to = [loki.write.default.receiver]
