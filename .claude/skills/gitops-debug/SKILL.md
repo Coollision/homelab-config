@@ -12,6 +12,10 @@ Order of checks (stop at the first root cause):
 
 1. `argocd app get $ARGUMENTS` or `kubectl -n argocd get app $ARGUMENTS -o jsonpath='{.status.sync.status} {.status.health.status} {.status.conditions}'`: sync/health/conditions and the synced revision vs `git rev-parse origin/master` (or `origin/tests` for tests/ apps).
 2. **App missing?** Dir must match the ApplicationSet glob (`workload/*/*`, `system/*/*`, `tests/*/*`) and must not be `disabled-*`. Name collision: app name is the dir basename, unique across all sets; an app owned by `tests` cannot be adopted (ownerReferences).
+2b. **`tests/` app Synced to an old commit / OutOfSync but not applying?** Apps from the `tests` branch run with auto-sync OFF **on purpose**
+   (`spec.syncPolicy.automated.enabled: false`, set in `applications/set-tests.yaml`; the `syncPolicy` diff is ignored on the Applications so a UI change sticks too).
+   That keeps experiments and live edits from being reverted by `selfHeal` mid-test. It is not a bug: after a push to `tests` the change needs a
+   manual sync (`argocd app sync <app>`). Only propose enabling auto-sync for an app deliberately and when no live edits are in flight.
 3. **Render error?** `kubectl -n argocd get app $ARGUMENTS -o jsonpath='{.status.conditions[*].message}'`; reproduce with `helm template` locally. Plugin timeouts / repo-server OOMKilled → `kubectl -n argocd get pods`, `kubectl -n argocd logs deploy/argocd-repo-server -c <plugin sidecar> --tail=80`.
 4. **Synced but old values live?** The lovely-plugin manifest cache can survive `refresh=hard`; compare `kubectl get <kind> <name> -o yaml` to the local render. Suggested remedy: restart repo-server (needs user OK).
 5. **Reverted live edit?** `selfHeal` undoes patches in seconds. Fix belongs in `values.yaml`.
