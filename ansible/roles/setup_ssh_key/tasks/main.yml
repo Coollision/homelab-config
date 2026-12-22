@@ -11,12 +11,37 @@
       inventory (refusing to touch authorized_keys otherwise).
     quiet: true
 
+# ssh_extra_keys: optional list of complete authorized_keys lines (options allowed, e.g. a `from="..."` restriction for
+# a service key) kept next to the main key. They are part of the same managed set, so exclusive=true keeps them
+# instead of removing them.
+- name: Check the extra keys
+  ansible.builtin.assert:
+    that:
+      - item is string
+      - item is search('(ssh-ed25519|ssh-rsa|ecdsa-sha2-[a-z0-9]+|sk-[a-z0-9@.-]+) AAAA')
+    fail_msg: "ssh_extra_keys entries must be complete authorized_keys lines (optional options, key type, key, comment)."
+    quiet: true
+  loop: "{{ ssh_extra_keys | default([]) }}"
+  loop_control:
+    label: "{{ (item | string).split(' ')[-1] }}"
+
 # exclusive=true REMOVES every other key for the user; opt in deliberately with
 # -e setup_ssh_key_exclusive=true. sshd re-reads authorized_keys per login, no restart needed.
-- name: Add SSH public key to authorized_keys
+- name: Add SSH public keys to authorized_keys
   ansible.posix.authorized_key:
     user: "{{ ansible_user }}"
-    key: "{{ ssh_public_key }}"
+    key: "{{ ([ssh_public_key | trim] + (ssh_extra_keys | default([]) | map('trim') | list)) | join('\n') }}"
     state: present
     exclusive: "{{ setup_ssh_key_exclusive | bool }}"
   become: true
+
+# Rotation: keys listed in ssh_revoke_keys (key type + base64 blob, no options needed) are removed again.
+- name: Remove revoked SSH keys
+  ansible.posix.authorized_key:
+    user: "{{ ansible_user }}"
+    key: "{{ item }}"
+    state: absent
+  become: true
+  loop: "{{ ssh_revoke_keys | default([]) }}"
+  loop_control:
+    label: "{{ (item | string).split(' ')[-1] | truncate(12, true, '') }}"

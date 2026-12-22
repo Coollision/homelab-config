@@ -1,3 +1,9 @@
+- name: Authorize the admin SSH keys (ssh_public_key and optional ssh_extra_keys from the private inventory)
+  ansible.builtin.include_role:
+    name: setup_ssh_key
+  when: ssh_public_key is defined
+  tags: [ssh_keys]
+
 - name: Setup Hostname
   ansible.builtin.include_tasks:
     file: hostname-update.yaml

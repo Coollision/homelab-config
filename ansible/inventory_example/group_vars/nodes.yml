@@ -11,3 +11,8 @@ system_locale: en_US.UTF-8
 # Public key pushed by playbooks/setup-ssh-keys.yml (required, no default).
 ssh_public_key: "ssh-ed25519 AAAA...replace-me user@host"
 # setup_ssh_key_exclusive: false   # true = drop every other authorized key
+
+# Optional extra keys kept next to ssh_public_key (full authorized_keys lines; options like from="..." are allowed).
+# Used for service identities such as a dedicated key for automation; also survives setup_ssh_key_exclusive.
+# ssh_extra_keys:
+#   - 'from="<lan-cidr>,<pod-cidr>" ssh-ed25519 AAAA...replace-me service-key'
