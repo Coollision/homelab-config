@@ -17,6 +17,16 @@ spike to ~1.5 s before ([Known Issues → VM node disk I/O hang](../05-operation
 `Ready` overnight; on the guest, `journalctl -u fstrim.service` shows how much it trimmed. If the node dropped out or the
 count grew, replace the timer with a chunked, throttled trim (6 GiB at a time, wait for the drive to settle between chunks).
 
+## Delete the retired Jackett (dir and volume) {#jackett-cleanup}
+
+- [ ] **Due: 2026-12-29** (one week after Jackett was retired on 2026-12-22).
+
+**Why:** Jackett is gone from the cluster; `workload/arr-stack/disabled-jackett` and its config volume were kept as a rollback for a week.
+Its only live indexer (LimeTorrents) now runs natively in Prowlarr, see [Media stack → Jackett retired](../03-media-stack/overview.md).
+
+**How:** check Prowlarr and Radarr still search fine, then `git rm -r workload/arr-stack/disabled-jackett` and, with an explicit OK,
+delete the Jackett config volume (PVC `arr-stack-jackett-config`, Longhorn). The same goes for `disabled-flaresolverr` a few weeks later.
+
 ## NAS NVMe wear and latency, every 4 months {#nas-nvme-check}
 
 - [ ] **Next due: 2027-03-23**, then every 4 months.
