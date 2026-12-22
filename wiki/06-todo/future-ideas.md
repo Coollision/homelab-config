@@ -8,6 +8,8 @@
 
 ## Worth exploring
 
+- [ ] **Restrict `kubernetes-mcp-server` access**: let only the internal Traefik reach it (NetworkPolicy or auth on the
+      Service). It is also used from the laptop, so keep that path working.
 - [ ] **Backup restore drill**: a scheduled job that restores a CNPG database and a Longhorn volume into a scratch
       namespace and checks the data. No restore has ever been tested (only the disabled `dr-test` chart exists), and
       CNPG has no WAL or logical backups, only Longhorn volume backups to the NAS.
