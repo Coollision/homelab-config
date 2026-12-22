@@ -24,3 +24,7 @@ spec:
       port: {{ .Values.alloy.syslogPorts.unifiUdp }}
       protocol: UDP
       targetPort: {{ .Values.alloy.syslogPorts.unifiUdp }}
+    - name: iot-syslog
+      port: {{ .Values.alloy.syslogPorts.iotUdp }}
+      protocol: UDP
+      targetPort: {{ .Values.alloy.syslogPorts.iotUdp }}
