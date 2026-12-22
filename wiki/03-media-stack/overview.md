@@ -21,8 +21,8 @@ User ──▶ Jellyseerr (request UI)
         Radarr (movies) / Sonarr (TV)
               │  queries indexers synced from Prowlarr
               ▼
-        Prowlarr (indexer manager) ──▶ Jackett (meta-indexer) ──▶ FlareSolverr
-              │                                                    (Cloudflare bypass)
+        Prowlarr (indexer manager) ──▶ FlareSolverr / Byparr (Cloudflare bypass,
+              │                          only for indexers tagged for a solver)
               ▼
         download client (NOT part of this stack — lives outside it;
               Radarr/Sonarr only mount the shared downloads volume)
@@ -55,7 +55,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **Sonarr** | TV library manager | config PVC + shared downloads/series NFS | Postgres via `arr-lib` XML rewrite |
 | **Prowlarr** | Indexer aggregator, syncs into Radarr/Sonarr | config PVC only | Postgres via `arr-lib` XML rewrite |
 | **Bazarr** | Subtitle fetcher | config PVC + shared video/series NFS (read) | native Postgres |
-| **Jackett** | Secondary indexer proxy | config PVC only | — |
+| ~~Jackett~~ | Retired 2026-12-22 (dir `disabled-jackett`, config PVC kept for now); its indexers run natively in Prowlarr | — | — |
 | **FlareSolverr** | Cloudflare-challenge solver for indexers | — | — |
 | **Tautulli** | Media-server usage stats | config PVC | — |
 | **Lidarr** | Music (artist albums) library manager | config PVC + shared downloads/music NFS | Postgres via `arr-lib` XML rewrite |
@@ -184,6 +184,48 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Jackett retired {#jackett}
+
+Jackett was removed on 2026-12-22: its only consumer in Prowlarr (`jackett-idope`) pointed at an indexer that was never
+configured in Jackett and had failed since June 2024, and Radarr's direct `limetorrents` entry (last grab 2024-02) was replaced by
+the native Prowlarr `LimeTorrents` indexer. Prowlarr has native definitions for the same public trackers. The directory is
+renamed `workload/arr-stack/disabled-jackett` (excluded from discovery; ArgoCD removes the app, the Longhorn config volume
+stays because the volumes carry `Delete=false`). Final cleanup after about a week without surprises: delete the directory and,
+only with explicit OK, the PVC/volume `arr-stack-jackett-config`. Rollback: rename the directory back and re-create the Torznab entries.
+
+## Byparr (second Cloudflare solver) {#byparr}
+
+`workload/arr-stack/byparr`: speaks the FlareSolverr API (`POST /v1`, port 8191), in-cluster Service only (no ingress,
+no homepage entry). It runs **next to** FlareSolverr, not instead of it: in Prowlarr each solver is its own
+*FlareSolverr*-type indexer proxy (`http://flaresolverr-service:8191` and `http://byparr-service:8191`), and a tag on the
+proxy plus the same tag on an indexer picks which solver that indexer uses. That setting lives only in Prowlarr's database.
+
+- The port only opens after Byparr's start-up GeoIP download, so first start takes a moment (a TCP probe doubles as
+  readiness; `/health` runs a real browser solve and is too heavy for a probe).
+- Image tags have no `v` prefix. The image runs as uid 1000 itself and ignores PUID/PGID.
+- Memory starts at 512Mi request / 1Gi limit with a 512Mi in-memory `/dev/shm` that counts against the limit.
+
+## Configarr (config as code for Sonarr/Radarr) {#configarr}
+
+`workload/arr-stack/configarr` is a CronJob that syncs our own custom formats and the profile `download until 2160p - original lang`
+from `config.yml` to the cluster Sonarr/Radarr and, **formats only**, to the NAS Sonarr/Radarr (same versions, reachable from the
+cluster). It ships **suspended with `DRY_RUN=true`**. Tested first in a scratch namespace on the `tests` branch (Radarr 7.0.3 and
+Sonarr 4.0.20 both work, runs are idempotent, ~15-20 s, ~144 MB).
+
+- Run by hand: `kubectl -n arr-stack create job --from=cronjob/configarr dry1`, then `kubectl -n arr-stack logs job/dry1`. The diff
+  report lists per instance what would change; the expected result for the cluster is "up to date - no changes". Delete the job after.
+- Keys come from Vault `kv/workload/arr-stack/<radarr|sonarr>~api-key` (NAS arrs share them). The NAS URLs live in Vault
+  `kv/workload/arr-stack/configarr` (`nas-radarr-url`, `nas-sonarr-url`), never in git. A ~60 s proxy timeout sits in front of the NAS.
+- Rules: no TRaSH includes and no `quality_definition` include (they rewrote quality sizes to no cap and added ~34 unused formats);
+  `delete_unmanaged_*` stays **off** (it deleted formats we had not assigned, and the profile delete aborts on in-use profiles);
+  same-name formats are adopted in place by name (ids stable), so do not add a name that already exists elsewhere; keep
+  `STOP_ON_ERROR=true`, `tty: false`, `GIT_TERMINAL_PROMPT=0` (a wrong key exits 0 otherwise; without GitHub a TTY hangs on a credential prompt).
+- The owned profile has its min/cutoff/upgrade settings, managed scores and quality order reset on every run. A quality disabled by hand
+  on it is not re-enabled.
+- NAS: it has its own formats/scores (different names such as `x265 HEVC`, Remux -50) and profiles. The NAS entries therefore only
+  create the missing formats (unscored, harmless); owning NAS profiles needs a separate design.
+- Go live in two commits: set `DRY_RUN` to `"false"` and run one job by hand and check the diff, then `suspend: false` (weekly, Sunday 04:00).
 
 ## Cleanuparr (download queue cleanup) {#cleanuparr}
 

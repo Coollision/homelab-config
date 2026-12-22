@@ -1,0 +1,6 @@
+apiVersion: v2
+name: configarr
+description: Configarr CronJob (config-as-code for Sonarr/Radarr custom formats and profiles)
+type: application
+version: 0.1.0
+appVersion: "1.43.0"
