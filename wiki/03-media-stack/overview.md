@@ -57,6 +57,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **Bazarr** | Subtitle fetcher | config PVC + shared video/series NFS (read) | native Postgres |
 | **Jackett** | Secondary indexer proxy | config PVC only | — |
 | **FlareSolverr** | Cloudflare-challenge solver for indexers | — | — |
+| **Byparr** | Second Cloudflare solver (Firefox based, FlareSolverr API), runs next to FlareSolverr | — | — |
 | **Tautulli** | Media-server usage stats | config PVC | — |
 | **Lidarr** | Music (artist albums) library manager | config PVC + shared downloads/music NFS | Postgres via `arr-lib` XML rewrite |
 | **slskd** | Soulseek client (music inbox) | config PVC + downloads subPaths | — |
@@ -184,6 +185,18 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Byparr (second Cloudflare solver) {#byparr}
+
+`workload/arr-stack/byparr`: speaks the FlareSolverr API (`POST /v1`, port 8191), in-cluster Service only (no ingress,
+no homepage entry). It runs **next to** FlareSolverr, not instead of it: in Prowlarr each solver is its own
+*FlareSolverr*-type indexer proxy (`http://flaresolverr-service:8191` and `http://byparr-service:8191`), and a tag on the
+proxy plus the same tag on an indexer picks which solver that indexer uses. That setting lives only in Prowlarr's database.
+
+- The port only opens after Byparr's start-up GeoIP download, so first start takes a moment (a TCP probe doubles as
+  readiness; `/health` runs a real browser solve and is too heavy for a probe).
+- Image tags have no `v` prefix. The image runs as uid 1000 itself and ignores PUID/PGID.
+- Memory starts at 512Mi request / 1Gi limit with a 512Mi in-memory `/dev/shm` that counts against the limit.
 
 ## Cleanuparr (download queue cleanup) {#cleanuparr}
 

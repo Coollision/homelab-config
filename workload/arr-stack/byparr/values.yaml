@@ -1,0 +1,39 @@
+# Runs next to flaresolverr as a second FlareSolverr-type proxy for Prowlarr (same API: POST /v1 on 8191).
+deployment:
+  image:
+    repository: ghcr.io/thephaseless/byparr
+    # GHCR tags have no "v" prefix (release v3.1.1 = image 3.1.1).
+    tag: 3.1.1
+  ports:
+    web: 8191
+config:
+  TZ: Europe/Brussels
+  # Image runs as uid 1000 itself and ignores PUID/PGID; not set on purpose.
+  # Byparr downloads a GeoIP DB at start and keeps the port closed until done; pinning avoids the lookup-derived guess.
+  BROWSER_TIMEZONE: Europe/Brussels
+
+resources:
+  # Firefox-based (not Chromium) but same shape as flaresolverr: start at 512Mi/1Gi, check real usage after first solves.
+  requests:
+    cpu: 10m
+    memory: 512Mi
+  limits:
+    cpu: 500m
+    memory: 1Gi
+
+podSecurityContext:
+  fsGroup: 1000
+storage:
+  # Default pod /dev/shm is 64Mi; the upstream compose gives the browser 1Gb. Counts against the memory limit.
+  - type: emptyDir
+    mountPath: /dev/shm
+    nameSuffix: shm
+    medium: Memory
+    sizeLimit: 512Mi
+probes:
+  # Port only opens after the start-up GeoIP download, so tcpSocket doubles as readiness. /health runs a real browser solve: too heavy for a probe.
+  liveness:
+    tcpSocket:
+      port: web
+    initialDelaySeconds: 30
+    periodSeconds: 10
