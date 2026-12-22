@@ -322,6 +322,21 @@ radarr:
           - {name: "download until 2160p - original lang", score: 150}
           - {name: "Dutch Audio", score: 80}
           - {name: "Ultra-HD", score: 80}
+  nas:
+    base_url: !env NAS_RADARR_URL
+    api_key: !env RADARR_API_KEY
+    custom_formats:
+      - trash_ids: [own-x265-hevc]  # x265 (HEVC)
+      - trash_ids: [own-remux]  # Remux
+      - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
+      - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
+      - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
+      - trash_ids: [own-lq-groups]  # LQ Groups
+      - trash_ids: [own-dutch-audio]  # Dutch Audio
+      - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p
+      - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p
+      - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p
+      - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p
 
 sonarr:
   main:
@@ -385,26 +400,6 @@ sonarr:
           - {name: "SD", score: 80}
           - {name: "Ultra-HD", score: 80}
           - {name: "HD - 720p/1080p", score: 80}
-
-radarr:
-  nas:
-    base_url: !env NAS_RADARR_URL
-    api_key: !env RADARR_API_KEY
-    custom_formats:
-      - trash_ids: [own-x265-hevc]  # x265 (HEVC)
-      - trash_ids: [own-remux]  # Remux
-      - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
-      - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
-      - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
-      - trash_ids: [own-lq-groups]  # LQ Groups
-      - trash_ids: [own-dutch-audio]  # Dutch Audio
-      - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p
-      - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p
-      - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p
-      - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p
-
-
-sonarr:
   nas:
     base_url: !env NAS_SONARR_URL
     api_key: !env SONARR_API_KEY
