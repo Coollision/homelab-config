@@ -2,11 +2,34 @@
 
 [← Back to Home](../Home.md) · Related: [Voice](../02-smarthome/voice.md) · [Home Assistant](../02-smarthome/home-assistant.md) · [Windmill pilot](windmill-pilot.md)
 
-> **Status (2026-11-22): planned, nothing deployed.** Two things on the Claude Team seat, built in two phases:
-> a **Remote Control pod** (`claude-remote`, the main use case: drive Claude Code sessions that run in the cluster
-> from the phone) and a **small gateway** (a Home Assistant chat agent plus text clean-up for n8n). **v1 is the
-> testing phase**, deployed from the `tests` branch; **v2 makes it production**. Decisions below come from a design
-> review and a question-by-question walk-through on 2026-11-22.
+> **Status (2026-12-22): a self-hosted environment PoC is running** from the `tests` branch, see
+> [Self-hosted environment](#self-hosted). It covers the main use case (drive Claude Code sessions in the cluster from
+> the phone) and replaces the planned Remote Control pod (`claude-remote`). The **small gateway** (a Home Assistant
+> chat agent plus text clean-up for n8n) is still planned, nothing deployed. The sections after the PoC keep the
+> design decisions of 2026-11-22; where they differ from the PoC, the PoC is what runs.
+
+## Self-hosted environment (PoC) {#self-hosted}
+
+claude.ai/code sessions that run on our own cluster: one Job and pod per session, fresh disk. Manifests and setup steps
+are on the `tests` branch in `tests/claude/claude-self-hosted/` (README there). ArgoCD app `claude-self-hosted`,
+auto-sync off.
+
+| Part | What runs |
+|---|---|
+| Orchestrator | Deployment in namespace `claude`; holds the environment secret; the spawn hook creates a Job in `claude-runners` (max 10 sessions, 8 hour deadline) |
+| Account gate | Allowlist in the Secret `claude-allowed-accounts`, checked by the spawn hook and again by the session wrapper. Other org members can queue a session, it fails |
+| Access | **Admin on purpose** (replaces the "no cluster credentials" rule in [Common rules](#common)): the session ServiceAccount is bound to `cluster-admin`, plus `argocd --core`, ansible and SSH with a dedicated key |
+| Vault | Kubernetes auth, role `claude-session`, read and write on `kv/*` without delete or destroy (command in the README on the `tests` branch), token revoked after loading. Paths: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh`, `memory`, `skills`, `ansible-inventory`, optional `k8s-mcp`. `kv/workload/claude` holds the node CIDR and WAN IP for the NetworkPolicy |
+| GitHub | `GH_TOKEN` gives full `gh` and `git push` (replaces the separate push identity in [Pushing changes](#remote-push)). Pushing to `master` is intended (skills such as `/promote-test-app` do it); only the allowlisted account can start a session. Force-push is denied in managed settings, a guard rail only |
+| Home Assistant | The live config volume is mounted read-write at `/ha-config` (replaces "never mount" in [Parked](#parked)), and `ha-mcp` runs over stdio inside the session pod |
+| Permissions | Managed settings from a ConfigMap; removals in Home Assistant and `kubectl delete` of namespaces, PVs, PVCs and Longhorn volumes ask on the phone. Prefix rules like these are guard rails, not a security boundary |
+| Tools | Seeded onto a shared volume by a sync-hook Job; some are fetched as "latest" |
+| Deadline | Update the runners before 2027-02-16 (auto mode server checks) |
+
+Open for the PoC:
+
+- [x] **Leftovers of the first `claude-remote` experiment** in namespace `claude`: removed 2026-12-22.
+- [ ] **Security review follow-ups** and the decision to keep it, then promote with `/promote-test-app`.
 
 ## Goal and terms {#goal}
 
@@ -18,14 +41,22 @@ interactive sessions on the phone through Remote Control.
 - **Gateway:** the policy says Agent SDK developers should use API-key auth and does not allow intermediating
   Claude.ai credentials, and it may be enforced without notice. A FastAPI service in front of the SDK serving HA, n8n
   and other clients is the programmatic use that policy points at. Treat it as a risk taken knowingly, not as
-  allowed. If it ever becomes shared or high-rate, switch to an API key (set `ANTHROPIC_API_KEY`, which overrides
-  the subscription token; cost per token applies).
+  allowed. **Decision (2026-12-09): subscription only, no API key; the owner accepts that
+  enforcement may stop the gateway without notice.** The Baby Buddy n8n flow uses an Anthropic API credential today
+  and keeps working as is until it is migrated ([Baby Buddy](#babybuddy)).
 - **Remote Control:** the unmodified `claude` binary used as documented, so a smaller question. A headless 24/7 pod
   with a login created on a laptop is less clear than an interactive terminal, so not risk-free either. There is
   **no API-key fallback**: Remote Control rejects API keys.
 - **Seat:** the repo owner is the Team Owner (confirmed 2026-11-22), so no third-party approval is needed. The traffic
   and transcripts still sit under the org's commercial terms and retention (what an admin can see is
   *unconfirmed*), and the automation shares the seat's usage limits with your own Claude Code work.
+
+## Requirements and coverage {#requirements}
+
+| Requirement | Covered by | State |
+|---|---|---|
+| 1. A Claude endpoint that Home Assistant, the Baby Buddy n8n flow and later clients can call | `claude-gateway` profiles `ha-chat`, `extract`, `transcript-cleanup` | HA chat is plausible; HA tool passthrough is an unproven experiment; Baby Buddy needs the `extract` profile and a flow change |
+| 2. Manage the homelab and Home Assistant with chat commands from the phone (checks, fixes, improvements) | `claude-remote` plus read-only live access ([below](#remote-live-access)) plus GitOps pull requests | Repo edits and PRs from the start; live reads of cluster, logs and HA through read-only MCP servers; every change to live state goes through git, never through a write credential |
 
 ## Phases {#phases}
 
@@ -54,15 +85,18 @@ tracking master's `lib/` for as long as v1 runs.
 | Topic | Decision |
 |---|---|
 | Egress | NetworkPolicy (flannel/kube-router cannot match hostnames, so `ipBlock` only): allow the public internet with `0.0.0.0/0` **except RFC1918, the pod and service CIDRs, the node network and the home WAN IP** (the WAN IP is public, and the NAS forwards 443/5001/6690 on purpose, so hairpin NAT would otherwise reach it; take the value from Vault with the `<secret:...>` placeholder). **DNS is a separate peer**: `namespaceSelector` for `kube-system` plus `podSelector` `k8s-app: kube-dns`, UDP and TCP 53 (an `ipBlock` on the kube-dns Service IP never matches, the destination is already rewritten). The existing `cert-push` policy is the opposite pattern (a /32 allowlist with no DNS rule), so it is only a syntax example. This stops reaching the LAN and cluster services; it does **not** stop sending a token to a public host. A hostname allowlist (egress proxy or Cilium) is a v2 option. |
-| Ingress | The gateway gets an ingress policy admitting only the HA and n8n namespaces (otherwise any pod in the cluster can call it and only the bearer keys protect it). The remote pod has no Service. No NetworkPolicy exists under `workload/` today, so HA and n8n reach nothing else being blocked. |
-| Cluster access | `automountServiceAccountToken: false`, no kubeconfig, non-root, read-only root filesystem if the CLI tolerates it (untested: `HOME` and `CLAUDE_CONFIG_DIR` on the PVC, `/tmp` emptyDir). Both `HOME` and `CLAUDE_CONFIG_DIR` set; where `~/.claude.json` lands relative to `CLAUDE_CONFIG_DIR` is *unverified*, so check isolation. |
+| Ingress | The gateway gets an ingress policy admitting only the HA and n8n namespaces (otherwise any pod in the cluster can call it and only the bearer keys protect it). The remote pod has no Service. Use the shared-lib `networkPolicy` block (it adds the kube-dns peer by default; `workload/arr-stack/slskd` already uses it) and name the caller namespaces explicitly. |
+| Cluster access | The pod itself stays tokenless (`automountServiceAccountToken: false`, also the shared-lib default; verify it on the `tests` branch), no kubeconfig; live reads go through read-only MCP servers, see [Live read-only access](#remote-live-access). Non-root, read-only root filesystem if the CLI tolerates it (untested: `HOME` and `CLAUDE_CONFIG_DIR` on the PVC, `/tmp` emptyDir). Both `HOME` and `CLAUDE_CONFIG_DIR` set; where `~/.claude.json` lands relative to `CLAUDE_CONFIG_DIR` is *unverified*, so check isolation. |
 | Strategy | `Recreate` (RWO PVC; one replica; the in-process locks assume one process). |
-| Memory | The docs suggest about 1 GiB per agent (*unverified*). The tightest node has about 6Gi **total**, much less free. Starting guess, to be measured in v1: gateway request 256Mi, limit about 1.5Gi (Python plus one CLI process); remote pod limit about 2Gi with `--capacity 1` (the CLI plus helm and git children); anti-affinity away from the tightest node until measured. |
+| Memory | The docs suggest about 1 GiB per agent (*unverified*). The tightest node has about 6Gi **total**, much less free. Starting guess, to be measured in v1: gateway request 256Mi, limit about 2.5Gi with two slots (Python plus two CLI processes); remote pod limit about 2Gi with `--capacity 1` (the CLI plus helm and git children); anti-affinity away from the tightest node until measured. |
 | Tools in the pod | Each pod is on the stock Python image with runtime installs (pinned, per architecture, on the PVC): the `claude` CLI (SDK wheel or its installer) in both; in the remote pod also `git`, `helm`, `yamllint` and `yq` for the allowlisted checks. Without these the first phone session cannot run any allowlisted command, so list the exact versions in the values. |
 | Backups | Longhorn backups of the PVCs will contain the credential file; keep that in mind for the backup target. |
 | Transcripts and worktrees | One-shot gateway calls and phone sessions leave transcripts on the PVC; phone sessions (remote pod only, the gateway has no git) also leave git worktrees. Set a transcript cleanup period and prune worktrees. |
 
 ## Remote sessions: `claude-remote` {#remote-sessions}
+
+> **Superseded by the [self-hosted environment](#self-hosted)** (2026-12-22): no pod holds a claude.ai login. Kept for
+> the reasoning.
 
 Full Claude Code sessions that run **in the cluster**, driven from the Claude mobile app or claude.ai/code. Researched
 2026-11-22 from the [Remote Control docs](https://code.claude.com/docs/en/remote-control); items marked *unconfirmed*
@@ -80,8 +114,23 @@ code is not involved.
 | Supervision | After about 10 minutes without network the process exits (docs), so rely on the Kubernetes restart. Sessions can be resumed for about 4 hours after a stop (docs), only if config dir and workspace are on the PVC. A longer stop ends the sessions, but the repo clone and uncommitted work survive. A crashed session is revived by sending it a message. |
 | Start/stop (v1) | **No Sablier** (no inbound HTTP to wake on, and the process must stay connected). A CronJob scales the Deployment on a schedule through a ServiceAccount that can only scale that one Deployment; ad-hoc start/stop is `kubectl scale`. ArgoCD must ignore `/spec/replicas` for this app. `set-tests.yaml` has no generated region and the generator only scans `workload/` and `system/`, so add a hand-written `ignoreDifferences` entry for this Deployment in `applications/set-tests.yaml` on `master` (that file affects the whole cluster: show the diff first); on promotion, move it to `applications/set-workloads.yaml` **outside** the autogen markers, like the existing `kubernetes-mcp-server` entry. shared-lib renders `replicas: {{ .Values.replicaCount \| default "1" }}`, so `replicaCount: 0` renders 1: git can never hold "stopped", the CronJob and `kubectl scale` own it. |
 | Network | Outbound HTTPS only, no Service or ingress. Hosts the CLI needs: `api.anthropic.com`, `claude.ai`, `platform.claude.com` (and `claude.com` for login) on 443. They are all public, so the common egress policy already allows them; the list is recorded for a later hostname allowlist. The streaming channel's host is *unconfirmed*; note it from a test session. Do not set `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` (disables Remote Control). Set `ENABLE_CLAUDEAI_MCP_SERVERS=false`. |
-| Permissions | **Prompts go to the phone.** Default permission mode with a tight allowlist in **managed settings** (`/etc/claude-code/managed-settings.json` from a read-only ConfigMap; path and precedence *unverified*), not in a file the agent can write: user settings under `CLAUDE_CONFIG_DIR` live on the PVC, so also deny edits to `$CLAUDE_CONFIG_DIR/**`. The rules: allow read-only commands (git status/diff/log, grep, `helm template`, the validate script run from a read-only copy), deny edits to `.claude/**` and to git config, `disableBypassPermissionsMode: "disable"`, no cluster credentials. No `denyInsteadOfPrompting` (it would turn phone approvals into silent denials; existence *unverified*). Sandbox mode inside a pod is untested (bubblewrap needs user namespaces): test it in v1 before relying on it. |
+| Permissions | **Prompts go to the phone.** Default permission mode with a tight allowlist in **managed settings** (`/etc/claude-code/managed-settings.json` from a read-only ConfigMap; path and precedence confirmed in the docs 2026-12-09, but server-managed settings from the claude.ai console can take precedence: check with `claude doctor` in the pod), not in a file the agent can write: user settings under `CLAUDE_CONFIG_DIR` live on the PVC, so also deny edits to `$CLAUDE_CONFIG_DIR/**`. The rules: allow read-only commands (git status/diff/log, grep, `helm template`, the validate script run from a read-only copy), deny edits to `.claude/**` and to git config, `disableBypassPermissionsMode: "disable"`, no cluster credentials. No `denyInsteadOfPrompting` (it would turn phone approvals into silent denials; existence *unverified*). Sandbox mode inside a pod is untested (bubblewrap needs user namespaces): test it in v1 before relying on it. |
 | Data | Files and commands stay in the pod; the session transcript is stored by Anthropic while connected. |
+
+### Live read-only access {#remote-live-access}
+
+Added 2026-12-09. Without this the pod can only edit the repo and open pull requests, so "checks and fixes of live
+state" (what runs from the laptop today) would not work. Design: the pod stays **tokenless** and reaches read-only
+MCP servers over HTTP. Fixes stay GitOps-only: a PR from `claude/**`, merged by hand, applied by ArgoCD.
+
+| Topic | Decision |
+|---|---|
+| Cluster reads | A **second** kubernetes-mcp-server in the `claude` namespace. Not the existing one: that is bound to cluster-admin and protected only by Traefik basic auth, and it scales to zero with Sablier. The new one is always on (a ClusterIP caller never wakes Sablier), ClusterIP only, its ServiceAccount bound to the built-in `view` ClusterRole (the chart's `rbac.extraClusterRoleBindings` with an external roleRef; no secrets, no exec, but it does include configmaps and pod logs), config `read_only = true` and `disable_destructive = true` (upstream keys, *verify against the pinned version*). |
+| Existing cluster-admin instance | Its ClusterIP has no auth and its namespace has no NetworkPolicy, so any pod can reach it while it is awake. Never allow egress from `claude` towards it; fix its ingress separately. |
+| Loki | `scripts/loki-logs.sh` reaches the Loki Service in `monitoring` (port 3100, tenant header, no auth), and direct access also allows **push**. Options: Grafana MCP with a Viewer service account, a small GET-only proxy, or accept the push risk. Decide in v1; logs can contain secrets. |
+| Home Assistant | HA runs in-cluster. ha-mcp is not OAuth-only by nature: the existing instance *chooses* the OAuth variant and is Sablier-scaled. Add a **second ha-mcp instance**: always on, ClusterIP only, its own pod (so the token is not in the agent's environment), a static long-lived token of a **non-admin HA user**. A non-admin user does **not** make it read-only (it can still call services on every entity, locks and alarm included), so read-only comes from managed rules: allow only the get, search and list tools; deny `ha_call_service`, `ha_bulk_control`, `ha_config_set_*`, `ha_config_remove_*`, `ha_set_*`, `ha_remove_*`, `ha_restart`, `ha_manage_*`. The static-HTTP start command of ha-mcp is *unverified*: check the image. Writes are a later, deliberate step. |
+| MCP config in the pod | `/etc/claude-code/managed-mcp.json` from a read-only ConfigMap (no approval prompt, unlike a project `.mcp.json`), plus `allowManagedMcpServersOnly: true` with `allowedMcpServers`, and `disableClaudeAiConnectors: true`. Permission rules match `mcp__<server>__<tool>` and `mcp__<server>__*`; globs only work after the literal server prefix, so prefer explicit allowed tool names over a deny list. |
+| Network | The common egress policy blocks RFC1918 and the pod and service CIDRs, so each target needs a narrow allow peer (ports are container ports, after DNAT): the read-only k8s MCP pod (8080), the second ha-mcp pod (8086), the Loki pod or the Grafana MCP pod (3100 for Loki; labels `app.kubernetes.io/name=loki`, `component=single-binary`). Each MCP server gets an ingress policy admitting only the `claude-remote` pod. |
 
 ### Pushing changes {#remote-push}
 
@@ -129,12 +178,12 @@ placeholders, no files or MCP, no published image, in-memory sessions for one ho
 |---|---|
 | Availability | **Always on, ClusterIP only, no scaleToZero, no ingress.** Sablier wakes only through the Traefik plugin, so a ClusterIP caller would hit a sleeping pod and never wake it, and voice cannot take a cold start. One pod serves all profiles. |
 | Auth to Claude | `claude setup-token` on a laptop (inference-only, one year per the docs, works on Team; no claude.ai connectors), in Vault, passed as `CLAUDE_CODE_OAUTH_TOKEN`. Put the creation date as an epoch in the values and alert (`PrometheusRule`) 30 days **before** it reaches one year; when it expires every profile fails at once. A different credential from the remote pod's login, never shared. |
-| Endpoints | `POST /p/<profile>/v1/chat/completions` and `GET /p/<profile>/v1/models` only. No Anthropic-style endpoint, no `/files`, no session API (see [Parked](#parked)). |
+| Endpoints | `POST /p/<profile>/v1/chat/completions` and `GET /p/<profile>/v1/models` only. `response_format` (`json_schema`) is mapped to the SDK's structured output (`output_format`) for the `extract` profile. No Anthropic-style endpoint, no `/files`, no session API (see [Parked](#parked)). |
 | Gate | URL path selects a **profile**; unknown profile = 404. Each profile has its own bearer key from Vault (held as hashes); a profile with no key refuses all requests. A request may only narrow a profile (lower `max_turns`, fewer tools, model from the profile's allowlist), with the explicit exception of HA's `tools` in passthrough mode. |
 | Isolation | No profile in v1 has `Read` or `Bash`, so no profile can read another's keys from the process environment. Pass the CLI a minimal explicit environment anyway. If a profile with file tools is ever added, deny `Read` on `/proc/**` and anything outside its working directory. One config dir per profile. |
 | Sessions | One-shot per request. HA resends its history each turn, so there is no CLI session to resume. (Named sessions are parked.) |
 | Streaming | HA's integrations send `stream: true` with `stream_options.include_usage`. v1 sends the whole answer in one SSE delta but as a complete stream: `tool_calls` deltas with an `index`, a `finish_reason` chunk, a usage chunk, `[DONE]`, and keepalive comments during the multi-second run. |
-| Concurrency | Concurrency 1 and a per-profile timeout in v1; raise after measuring memory. |
+| Concurrency | 2 slots (raised from 1 on 2026-12-09; confirm against measured memory) and a per-profile timeout (at least 240 s for `extract`). One slot is reserved for `ha-chat` so voice never waits behind an extract run. Still one process, so the in-process locks hold; the usage counter must be async-safe, and two CLIs must not share one config dir (`.claude.json` write races, *unverified*), so one config dir per running slot. |
 | Quota | No API is known to report the seat's remaining limit (*unconfirmed*; the SDK may surface rate-limit events). Count `ResultMessage.usage` per profile and cap per day as a rough guard; the seat's windows are 5-hour and weekly, so a daily count is only approximate. |
 
 ```yaml
@@ -148,7 +197,16 @@ profiles:
     tools: []
     model: <model>
     key_env: KEY_CLEANUP
+  extract:             # Baby Buddy: text + schema in, JSON out (see Baby Buddy below)
+    tools: []
+    structured_output: true  # maps the request's response_format json_schema to the SDK output_format
+    timeout: 240
+    model: <model>
+    key_env: KEY_EXTRACT
 ```
+
+Custom keys such as `profiles` or an expiry epoch must live under `config`/`configMaps` (or `allowUnknownValues: true`),
+because the shared-lib values guard (commit 4aa986e9) fails on unknown keys.
 
 ### Home Assistant voice and tool passthrough (experiment) {#home-assistant}
 
@@ -170,6 +228,24 @@ completions with tools, so only `/v1/chat/completions` and a complete stream are
   agent only an allowlist of entities that excludes locks, garage, alarm and other security domains.
 - **Voice latency:** every call spawns an agent loop, so expect seconds; keep `max_turns` low and measure against the
   [voice benchmark](../02-smarthome/voice-benchmark.md).
+
+## Baby Buddy flow and the `extract` profile {#babybuddy}
+
+**Today** (read-only look at the n8n workflow, 2026-12-09): the Denderkind-to-Baby-Buddy flow calls the Anthropic
+Messages API directly with an API credential. It sends the report PDF as a base64 `document` block, asks for JSON with
+`output_config.format: json_schema` (Sonnet, 240 s timeout), and a Code node parses `content[].text`. The contract is
+a client-supplied Dutch prompt plus a schema with required fields `date`, `departure`, `changes`, `sleep`, `feedings`,
+`solids`, `other`, `pedagogie`, `summary`, `knowledgeSuggestion`.
+
+**Migration to the gateway:**
+
+- The `extract` profile takes the prompt and schema from the request (`response_format`), runs with no tools, and
+  returns the JSON string as the message content. The SDK side is `output_format` and `ResultMessage.structured_output`;
+  how `tools: []` and a low `max_turns` interact with the injected structured-output tool is *unverified*: test it.
+- Input is text: files and PDFs are parked, so n8n must extract the PDF text first (today it only base64-encodes the
+  file). Text may be worse than native PDF reading: validate on past reports before switching.
+- The n8n parser changes from `content[].text` to `choices[0].message.content`.
+- Until the migration is validated the flow keeps its API credential.
 
 ## Speech-to-text {#stt}
 
@@ -207,8 +283,9 @@ Still to specify before building v2 (found by the second review):
 
 ## Parked (not in v1 or v2 scope) {#parked}
 
-Cut on 2026-11-22 because Remote Control already covers interactive repo and HA work with a human approving each
-step, and these were the riskiest parts of the first design. Revisit only if Remote Control proves unusable or a
+Cut on 2026-11-22 because Remote Control covers interactive repo work with a human approving each step (and, since
+2026-12-09, read-only live checks through [read-only MCP servers](#remote-live-access)), and these were the riskiest
+parts of the first design. Revisit only if Remote Control proves unusable or a
 client needs them.
 
 - **Slack bot that edits the repo (`homelab-edit`)**, and committing/pushing from the gateway. If revived: sessions
@@ -216,22 +293,22 @@ client needs them.
   commits (gateway code does), `setting_sources=[]` and no edits to `.claude/**` or `.git/**`, validation and hook
   tooling run from read-only copies, push credential kept **out** of the gateway pod, the pre-push scan above, a
   `claude/**`-scoped token without `workflows`, no cluster credentials, and per-profile blast-radius caps.
-- **`ha-edit` through ha-mcp.** Blocked by ha-mcp's OAuth-only mode today; the known answer in this repo is the
-  `kubernetes-mcp-server` pattern (OAuth disabled server-side behind static auth at Traefik). Never mount the HA config
+- **`ha-edit` (write access to Home Assistant) through ha-mcp.** Read-only access is in scope (see
+  [Live read-only access](#remote-live-access)); writes are parked. The existing ha-mcp instance runs the OAuth
+  variant by choice, so writes would use a separate static-token instance with explicit allowed tools. Never mount the HA config
   volume (it holds `secrets.yaml` and auth tokens that would reach the model and its transcripts).
 - **Named sessions** (`session: <name>`; use a per-profile namespace uuid for `uuid5`, not string concatenation, and
   reject raw uuids from other profiles), **files / PDFs / images** (content blocks, `/files`), the **Anthropic-style
   `/v1/messages`** endpoint and `DELETE /sessions`.
-- **Self-hosted environments for cloud sessions** (Team/Enterprise): would run claude.ai/code sessions on our own
-  cluster without a pod holding a login. Only the summary was read; auth and network model unknown.
+- **Self-hosted environments for cloud sessions**: no longer parked, see [Self-hosted environment](#self-hosted).
 
 ## Open questions {#open-questions}
 
 - [x] **Seat owner:** the repo owner is the Team Owner (2026-11-22).
 - [x] **Namespace:** dedicated `claude` (`tests/claude/...`, later `workload/claude/...`). HA and n8n reach the gateway
-      across namespaces: no NetworkPolicy exists under `workload/` today (only `cert-push` and Longhorn in `system/`),
-      and the gateway's own ingress policy admits them explicitly.
-- [ ] **Remote Control checks:** flip the admin toggle, keep Trusted Devices off; does a `.credentials.json` made on the
+      across namespaces; the gateway's own ingress policy admits them explicitly (the shared-lib `networkPolicy` is
+      already used under `workload/arr-stack`).
+- [ ] **Remote Control checks** (moot while the self-hosted PoC is used, like the other `claude-remote` items below): flip the admin toggle, keep Trusted Devices off; does a `.credentials.json` made on the
       laptop work headless, how long does a login last, does the first-start prompt state persist, which hosts does the
       streaming channel use?
 - [x] **Replicas ignore for the CronJob:** hand-written entry for `claude-remote` in `applications/set-tests.yaml`
@@ -252,6 +329,13 @@ client needs them.
 - [ ] **Remote pod tools:** pin `git`, `helm`, `yamllint`, `yq` and the `claude` CLI per architecture.
 - [ ] **Egress policy test:** DNS works through the `kube-system` peer, the WAN IP and LAN are blocked, HA reaches the
       gateway.
+- [ ] **Live read-only access:** verify `read_only`/`disable_destructive` against the pinned kubernetes-mcp-server
+      version; choose the Loki route (Grafana MCP, GET-only proxy, or accept push); find the static-HTTP command of
+      ha-mcp; check `claude doctor` for console-managed settings overriding the ConfigMap.
+- [ ] **Baby Buddy `extract`:** test structured output with `tools: []`; compare text-only against native PDF on past
+      reports; change the n8n parser.
+- [ ] **Existing cluster-admin kubernetes-mcp-server:** its ClusterIP has no auth and no NetworkPolicy; add an ingress
+      policy (separate from this plan).
 - [ ] **Per-profile daily quota numbers** for the gateway.
 
 ## Build checklist {#build-checklist}
@@ -260,7 +344,7 @@ v1 (testing, `tests` branch):
 
 - [x] **First (merge part done, checked 2026-11-28):** merge `master` into the `tests` branch (merge, no force-push) so `shared-lib` is current, and get the
       `applications/set-tests.yaml` replicas-ignore diff approved.
-- [ ] `claude-remote`: values, PVC, Vault-seeded credential (seed once), settings file with the allowlist, egress
+- [ ] ~~`claude-remote`~~ (replaced by the [self-hosted PoC](#self-hosted)): values, PVC, Vault-seeded credential (seed once), settings file with the allowlist, egress
       policy, one-time `kubectl exec -it` bootstrap, CronJob scaler, expiry alert, push token and scan.
 - [ ] `claude-gateway`: script, profile config, values (small neighbour such as `whisper`, remembering its dependencies
       are not preinstalled), Vault keys, egress policy; test chat, then passthrough with entity allowlist.
