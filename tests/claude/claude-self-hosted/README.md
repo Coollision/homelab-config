@@ -1,0 +1,58 @@
+# Claude self-hosted environment (PoC): one pod per session, autoscaled
+
+Runs Claude Code sessions in the cluster, driven from the phone (claude.ai/code). Deployed from the `tests` branch,
+auto-sync off: sync by hand (`argocd app sync claude-self-hosted`). Design and sources:
+`wiki/06-todo/claude-agent-gateway.md` and the Claude Code "self-hosted environments" docs.
+
+```
+claude.ai/code (phone) ──► Anthropic queue ──► orchestrator (ns claude, holds the environment secret)
+                                                   │ spawn-runner hook: account allowlist, max 10 pods
+                                                   ▼
+                              Job + single-use work order (ns claude-runners, one pod per session, fresh disk)
+                                 session wrapper ─► Vault (Kubernetes auth, 15 min token) ─► env, ssh key, memory, skills
+```
+
+Single user: the hook refuses every account that is not in `claude-allowed-accounts`, and the session wrapper checks
+again. Any org member can still queue a session, they just get "Failed". Pre-warming (`MIN_IDLE`) is **off**: the API
+cannot pin standby runners to an account, so a standby runner could claim someone else's session past the hook.
+
+## Files
+
+| File | What |
+|---|---|
+| `00-namespace.yaml` | ns `claude-runners` (Pod Security `restricted`) + ResourceQuota (12 pods) |
+| `01-rbac.yaml` | orchestrator Role; session ServiceAccount bound to `cluster-admin` |
+| `02-tools.yaml` | shared tools volume + seed Job (Argo sync hook): kubectl, helm, yq, jq, argocd, gh, uv, ha-mcp, ansible, claude |
+| `03-session-config.yaml` | managed settings, per-session wrapper, ssh client config |
+| `04-networkpolicy.yaml` | egress for session pods and the orchestrator |
+| `05-orchestrator.yaml` | spawn-runner hook + orchestrator Deployment |
+| `06-ha-config.yaml` | static PV/PVC onto the Home Assistant config volume |
+
+The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload/claude`) at sync time.
+
+## Access model (admin on purpose)
+
+- Sessions are cluster-admin, can `kubectl exec`, restart pods and run `argocd --core`. The goal is fixing problems from
+  the road. The boundary is the account gate, the network policy and the Vault role, not RBAC.
+- Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
+  after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`.
+- `GH_TOKEN` gives full `gh` and `git push`; force-push is denied in managed settings. A branch ruleset on `master` is
+  the guard for the public repo.
+- Home Assistant: the whole config volume is mounted read-write at `/ha-config`, and `ha-mcp` runs over stdio from the
+  tools volume (the deployed ha-mcp is OAuth-only, a headless session cannot use it). Files are owned by uid 1000.
+- Only removals (`ha_remove_*`) and `kubectl delete ns|pv|pvc|volumes.longhorn.io` ask for approval on the phone.
+- Update runners before 2027-02-16 (auto mode server checks), see the deploy docs.
+
+## Setup by hand (secrets never go in git)
+
+1. Owner: enable **Allow self-hosted environments** in the Claude admin settings and create an environment.
+2. `kubectl -n claude create secret generic claude-environment-secret --from-literal=environment-secret=<secret>`
+3. `kubectl -n claude create secret generic claude-allowed-accounts --from-literal=emails=<your account email>`
+4. Vault: role and policy `claude-session` (read-only on `kv/data/claude-session/*`, 15 min token, bound to the
+   ServiceAccount `claude-session` in `claude-runners`), plus `kv/workload/claude` with `node_cidr` and `wan_ip`.
+5. Dispatch a session: `claude -p --environment <environment id> "<prompt>"` from inside the repo checkout.
+
+## Remove
+
+Delete the Application, then the namespaces `claude-runners` and, for the orchestrator objects, the `claude-*` resources
+in `claude` (the tools volume goes with its namespace). The Vault role is removed separately.

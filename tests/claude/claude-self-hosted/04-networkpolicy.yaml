@@ -1,0 +1,54 @@
+# The node CIDR and the WAN IP come from Vault (kv/workload/claude) via the lovely plugin at sync time; never commit real values.
+# Session pods: DNS, API server + SSH on the node network, HA/Z2M web ports, Vault, the cluster MCP, public internet.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: claude-session, namespace: claude-runners}
+spec:
+  podSelector: {matchLabels: {app: claude-session}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: <secret:kv/data/workload/claude~node_cidr>}}]
+      ports: [{protocol: TCP, port: 6443}, {protocol: TCP, port: 22}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: smarthome}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: homeassistant}}
+      ports: [{protocol: TCP, port: 8123}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: smarthome}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: zigbee2mqtt}}
+      ports: [{protocol: TCP, port: 8080}]
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: secrets}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: vault, component: server}}
+      ports: [{protocol: TCP, port: 8200}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, "<secret:kv/data/workload/claude~wan_ip>/32"]
+      ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+---
+# Orchestrator: DNS, API server, public internet (api.anthropic.com). Nothing inbound.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: claude-orchestrator, namespace: claude}
+spec:
+  podSelector: {matchLabels: {app: claude-orchestrator}}
+  policyTypes: [Ingress, Egress]
+  ingress: []
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    - to: [{ipBlock: {cidr: <secret:kv/data/workload/claude~node_cidr>}}]
+      ports: [{protocol: TCP, port: 6443}]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, "<secret:kv/data/workload/claude~wan_ip>/32"]
+      ports: [{protocol: TCP, port: 443}]

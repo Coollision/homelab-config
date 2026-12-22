@@ -7,6 +7,9 @@
 > from the phone) and a **small gateway** (a Home Assistant chat agent plus text clean-up for n8n). **v1 is the
 > testing phase**, deployed from the `tests` branch; **v2 makes it production**. Decisions below come from a design
 > review and a question-by-question walk-through on 2026-11-22.
+>
+> **Update (2026-12-22):** separately from these two, a self-hosted environment PoC now has manifests in
+> `tests/claude/claude-self-hosted` (see [Self-hosted environment PoC](#self-hosted-poc)).
 
 ## Goal and terms {#goal}
 
@@ -222,8 +225,18 @@ client needs them.
 - **Named sessions** (`session: <name>`; use a per-profile namespace uuid for `uuid5`, not string concatenation, and
   reject raw uuids from other profiles), **files / PDFs / images** (content blocks, `/files`), the **Anthropic-style
   `/v1/messages`** endpoint and `DELETE /sessions`.
-- **Self-hosted environments for cloud sessions** (Team/Enterprise): would run claude.ai/code sessions on our own
-  cluster without a pod holding a login. Only the summary was read; auth and network model unknown.
+- **Self-hosted environments for cloud sessions** (Team/Enterprise): no longer parked, see
+  [Self-hosted environment PoC](#self-hosted-poc).
+
+## Self-hosted environment PoC {#self-hosted-poc}
+
+Runs claude.ai/code sessions in the cluster without a pod holding a login: an orchestrator in `claude` starts one Job
+per session in `claude-runners`, only for allowlisted accounts. Lives in `tests/claude/claude-self-hosted` on the
+`tests` branch with auto-sync off; setup and removal are in its `README.md`.
+
+It does **not** follow the [common rules](#common) above, or the "never mount the HA config volume" rule under
+[Parked](#parked): session pods are `cluster-admin`, mount the Home Assistant config volume read-write (including
+`secrets.yaml` and `.storage`) and load credentials from Vault (`kv/claude-session/*`) at session start.
 
 ## Open questions {#open-questions}
 

@@ -1,0 +1,19 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claude-runners
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+# Hard ceiling for the autoscaled session pods (max 10 sessions + a couple of standby runners).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: claude-sessions
+  namespace: claude-runners
+spec:
+  hard:
+    pods: "12"
+    requests.cpu: "6"
+    requests.memory: 8Gi
+    limits.memory: 24Gi

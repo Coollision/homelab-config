@@ -1,0 +1,97 @@
+# One shared, read-only tools volume for every session pod, seeded once by a Job. Keeps pod start in seconds.
+# A CI-built image replaces this later.
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: claude-tools, namespace: claude-runners}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: longhorn-shared
+  resources: {requests: {storage: 3Gi}}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: claude-tools-seed
+  namespace: claude-runners
+  annotations:
+    # Re-seeds the tools volume on every sync (after the PVC exists), replacing the previous finished Job.
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "1"
+spec:
+  backoffLimit: 1
+  template:
+    spec:
+      restartPolicy: Never
+      automountServiceAccountToken: false
+      nodeSelector: {kubernetes.io/arch: amd64}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: seed
+          image: node:22-bookworm
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -eu
+              export NPM_CONFIG_PREFIX=/tools/npm npm_config_cache=/tmp/npm-cache HOME=/tmp/home
+              mkdir -p /tools/bin "$HOME"
+              dl() { curl -fsSL "$1" -o "$2.tmp" && chmod +x "$2.tmp" && mv "$2.tmp" "$2"; }
+              dl "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" /tools/bin/kubectl
+              dl "https://github.com/mikefarah/yq/releases/download/$YQ_VERSION/yq_linux_amd64" /tools/bin/yq
+              dl "https://github.com/jqlang/jq/releases/download/$JQ_VERSION/jq-linux-amd64" /tools/bin/jq
+              curl -fsSL "https://get.helm.sh/helm-$HELM_VERSION-linux-amd64.tar.gz" | tar -xz -C /tmp linux-amd64/helm
+              mv /tmp/linux-amd64/helm /tools/bin/helm
+              [ -x /tools/venv/bin/pip ] || {
+                rm -rf /tools/venv
+                python3 -m venv --without-pip /tools/venv
+                curl -fsSL https://bootstrap.pypa.io/get-pip.py | /tools/venv/bin/python3 - -q
+              }
+              /tools/venv/bin/pip install -q yamllint ansible-core
+              ln -sf /tools/venv/bin/yamllint /tools/bin/yamllint
+              curl -fsSL https://raw.githubusercontent.com/Coollision/homelab-config/master/ansible/requirements.yml -o /tmp/req.yml
+              /tools/venv/bin/ansible-galaxy collection install -r /tmp/req.yml -p /tools/collections
+              # more daily tools
+              dl "https://github.com/argoproj/argo-cd/releases/download/$ARGOCD_VERSION/argocd-linux-amd64" /tools/bin/argocd.real
+              printf '%s\n' '#!/bin/bash' 'export KUBECONFIG=/tmp/home/.kube/argocd-config' 'exec /tools/bin/argocd.real --core "$@"' > /tools/bin/argocd
+              chmod +x /tools/bin/argocd
+              gh_tag="$(curl -fsSL https://api.github.com/repos/cli/cli/releases/latest | /tools/bin/jq -r .tag_name)"
+              curl -fsSL "https://github.com/cli/cli/releases/download/$gh_tag/gh_${gh_tag#v}_linux_amd64.tar.gz" | tar -xz -C /tmp
+              mv /tmp/gh_*/bin/gh /tools/bin/gh
+              dl "https://github.com/vi/websocat/releases/latest/download/websocat.x86_64-unknown-linux-musl" /tools/bin/websocat
+              /tools/venv/bin/pip install -q websockets paho-mqtt pyyaml requests
+              # ha-mcp (same version as the cluster deployment) over stdio; needs Python >=3.14, so uv brings its own.
+              curl -fsSL https://github.com/astral-sh/uv/releases/latest/download/uv-x86_64-unknown-linux-musl.tar.gz | tar -xz -C /tmp
+              mv /tmp/uv-x86_64-unknown-linux-musl/uv /tools/bin/uv
+              UV_TOOL_DIR=/tools/uv/tools UV_PYTHON_INSTALL_DIR=/tools/uv/python UV_TOOL_BIN_DIR=/tools/bin UV_CACHE_DIR=/tmp/uv-cache \
+                /tools/bin/uv tool install --python 3.14 "ha-mcp==$HA_MCP_VERSION"
+              /tools/bin/ha-mcp --help >/dev/null 2>&1 && echo "ha-mcp ok" || echo "ha-mcp --help failed"
+              npm install -g "@anthropic-ai/claude-code@$CLAUDE_VERSION"
+              /tools/npm/bin/claude --version; /tools/bin/kubectl version --client | head -1; /tools/venv/bin/ansible --version | head -1
+          env:
+            - {name: CLAUDE_VERSION, value: "2.1.355"}
+            - {name: HA_MCP_VERSION, value: "9.5.0"}
+            - {name: KUBECTL_VERSION, value: "v1.36.6"}
+            - {name: HELM_VERSION, value: "v4.2.4"}
+            - {name: YQ_VERSION, value: "v4.53.6"}
+            - {name: JQ_VERSION, value: "jq-1.8.2"}
+            - {name: ARGOCD_VERSION, value: "v3.5.1"}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - {name: tools, mountPath: /tools}
+            - {name: tmp, mountPath: /tmp}
+      volumes:
+        - name: tools
+          persistentVolumeClaim: {claimName: claude-tools}
+        - name: tmp
+          emptyDir: {}

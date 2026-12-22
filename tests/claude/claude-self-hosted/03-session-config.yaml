@@ -1,0 +1,160 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: claude-session-managed, namespace: claude-runners}
+data:
+  # Managed settings win over what the server pre-approves (deny > ask > allow). Mutating cluster-MCP tools prompt on
+  # the phone every time; the MCP credential file and the Claude config are out of reach of the agent.
+  managed-settings.json: |
+    {
+      "disableBypassPermissionsMode": "disable",
+      "permissions": {
+        "defaultMode": "default",
+        "allow": [
+          "mcp__home-assistant__*",
+          "Bash(kubectl:*)", "Bash(helm:*)", "Bash(argocd:*)", "Bash(ansible:*)", "Bash(ansible-playbook:*)",
+          "Bash(ansible-inventory:*)", "Bash(ssh:*)", "Bash(gh:*)", "Bash(yamllint:*)", "Bash(yq:*)", "Bash(jq:*)",
+          "Bash(curl:*)", "Bash(websocat:*)"
+        ],
+        "ask": [
+          "mcp__home-assistant__ha_remove_*", "mcp__home-assistant__ha_config_remove_*",
+          "Bash(kubectl delete namespace:*)", "Bash(kubectl delete ns:*)", "Bash(kubectl delete pv:*)",
+          "Bash(kubectl delete pvc:*)", "Bash(kubectl delete persistentvolume:*)", "Bash(kubectl delete persistentvolumeclaim:*)",
+          "Bash(kubectl delete volumes.longhorn.io:*)"
+        ],
+        "deny": [
+          "Read(/tmp/session-mcp.json)", "Bash(cat /tmp/session-mcp.json)", "Read(/tmp/home/.ssh/id_ed25519)",
+          "Edit(/etc/claude-code/**)", "Write(/etc/claude-code/**)",
+          "Bash(git config:*)", "Bash(git push --force:*)", "Bash(git push -f:*)"
+        ]
+      }
+    }
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: claude-session-scripts, namespace: claude-runners}
+data:
+  runner-start.sh: |
+    #!/bin/bash
+    set -eu
+    export PATH=/tools/bin:/tools/npm/bin:$PATH
+    mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
+    # Optional SSH identity from a Secret (mounted group-readable by fsGroup, which ssh refuses): copy with 0600.
+    if [ -r /etc/claude/ssh/id_ed25519 ]; then
+      install -m 600 /etc/claude/ssh/id_ed25519 "$HOME/.ssh/id_ed25519"
+    fi
+    exec claude self-hosted-runner \
+      --environment-secret-file /etc/claude/work-order/environment-secret \
+      --base-dir /workspace --capacity 1 --health-host 127.0.0.1 \
+      --exec-path /scripts/session-wrapper.sh ${EXTRA_RUNNER_ARGS:-}
+  ssh-claude.conf: |
+    # System-wide client config (the pod's HOME is not the passwd home, so ~/.ssh/config would be ignored).
+    Host *
+        IdentityFile /tmp/home/.ssh/id_ed25519
+        IdentitiesOnly yes
+        UserKnownHostsFile /tmp/home/.ssh/known_hosts
+        StrictHostKeyChecking accept-new
+        AddressFamily inet
+        BatchMode yes
+  session-wrapper.sh: |
+    #!/bin/bash
+    # Runs once per session in place of the claude binary (cwd = the session's repo clone). Keeps stdin and fd 3
+    # untouched and ends in exec. With this pod's ServiceAccount it logs in to Vault (Kubernetes auth, 15 min token,
+    # read-only path, revoked right after use, never exported) and sets up the session like the laptop:
+    # API keys and tokens as env vars, the Claude SSH key, the private ansible inventory, memory and local-only skills.
+    set -u
+    export PATH=/tools/venv/bin:/tools/bin:/tools/npm/bin:$PATH
+    export ANSIBLE_COLLECTIONS_PATH=/tools/collections
+    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    MCP_FILE=/tmp/session-mcp.json
+    cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    extra=()
+    email="${CCR_SESSION_ACCOUNT_EMAIL:-}"
+    lc() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+    allowed=0
+    for a in $(printf '%s' "$MCP_ACCOUNTS" | tr ',' ' '); do [ -n "$email" ] && [ "$(lc "$a")" = "$(lc "$email")" ] && allowed=1; done
+    # Second gate (the spawn hook is the first): a session of any other account never reaches Claude.
+    if [ "$allowed" != 1 ]; then
+      echo "user-message: this is a private environment; your account may not run sessions here" >&2
+      exit 2
+    fi
+    vget() { curl -fsS --max-time 10 -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/$1" </dev/null 2>/dev/null | jq -c '.data.data // empty'; }
+    unpack() { # secret-name target-dir
+      local d; d="$(vget "$1")"
+      [ -n "$d" ] || return 0
+      mkdir -p "$2" && jq -r '.tgz_b64' <<<"$d" | base64 -d | tar -xzf - -C "$2" 2>/dev/null || echo "session-wrapper: could not unpack $1" >&2
+    }
+    url="$K8S_MCP_URL"; hdr=""
+    jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null || true)"
+    vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" \
+          -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" </dev/null 2>/dev/null | jq -r '.auth.client_token // empty')"
+    if [ -n "$vt" ]; then
+      envs="$(vget env)"
+      [ -n "$envs" ] && eval "$(jq -r 'to_entries[] | @sh "export \(.key)=\(.value)"' <<<"$envs")"
+      # GitHub: a GH_TOKEN in kv/claude-session/env gives full gh + git push (git config itself is denied to the agent,
+      # so identity and credential helper are injected here through the environment).
+      if [ -n "${GH_TOKEN:-}" ]; then
+        export GIT_CONFIG_COUNT=3 \
+          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/tools/bin/gh auth git-credential' \
+          GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1='Claude (cluster session)' \
+          GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2='claude-session@users.noreply.github.com'
+      fi
+      key="$(vget ssh)"
+      if [ -n "$key" ]; then
+        mkdir -p "$HOME/.ssh" && chmod 700 "$HOME/.ssh"
+        ( umask 077; jq -r '.id_ed25519' <<<"$key" > "$HOME/.ssh/id_ed25519" )
+      fi
+      [ -d "$PWD/ansible" ] && unpack ansible-inventory "$PWD/ansible"
+      slug="$(printf '%s' "$PWD" | sed 's#[/_.]#-#g')"
+      mdir="$cfg/projects/$slug/memory"
+      unpack memory "$mdir"
+      unpack skills "$cfg/skills"
+      sec="$(vget k8s-mcp)"
+      [ -n "$sec" ] && url="$(jq -r --arg d "$url" '.url // $d' <<<"$sec")" && hdr="$(jq -r '.authorization // empty' <<<"$sec")"
+      curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" \
+        </dev/null >/dev/null 2>&1 || true
+    else
+      echo "session-wrapper: Vault login failed; starting without secrets, memory and skills" >&2
+    fi
+    unset vt jwt sec envs key
+    # argocd runs in --core mode against the Kubernetes API, namespace argocd (see the argocd wrapper in /tools/bin)
+    mkdir -p "$HOME/.kube"
+    cat > "$HOME/.kube/argocd-config" <<KUBE
+    apiVersion: v1
+    kind: Config
+    clusters: [{name: in, cluster: {server: "https://kubernetes.default.svc", certificate-authority: /var/run/secrets/kubernetes.io/serviceaccount/ca.crt}}]
+    users: [{name: sa, user: {tokenFile: /var/run/secrets/kubernetes.io/serviceaccount/token}}]
+    contexts: [{name: argocd, context: {cluster: in, user: sa, namespace: argocd}}]
+    current-context: argocd
+    KUBE
+    # The operator's memory notes and the Home Assistant workspace, as user-level instructions (auto-memory is not
+    # loaded in cloud sessions, CLAUDE.md is).
+    {
+      echo "# Operator context (copied from the laptop at session start)"
+      echo
+      echo "You are the operator's homelab assistant, started from their phone. Admin access is intended: use kubectl,"
+      echo "argocd, ansible, ssh and the cluster MCP to check and fix issues. Prefer GitOps for lasting changes."
+      echo "Destructive cluster actions (namespaces, PVs, PVCs, Longhorn volumes) need the operator's approval."
+      echo
+      if [ -f "$mdir/MEMORY.md" ]; then
+        echo "## Memory notes (topic files are in $mdir, read them when a topic matches)"
+        cat "$mdir/MEMORY.md"
+        echo
+      fi
+      if [ -d /ha-config/.claude ]; then
+        echo "## Home Assistant"
+        echo "The Home Assistant config volume (read-write, the live one HA runs from) is mounted at /ha-config with its own CLAUDE.md and"
+        echo ".claude/skills (waar-is, automation-docs, automation-naming, automation-grill). For any Home Assistant"
+        echo "question read /ha-config/CLAUDE.md first and use those skills. Live state: the home-assistant MCP or \$HA_URL with \$HA_TOKEN."
+        echo "Edits to /ha-config change the running Home Assistant config: validate before you reload or restart."
+        extra+=(--add-dir /ha-config)
+        export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
+      fi
+    } > "$cfg/CLAUDE.md"
+    umask 077
+    jq -n --arg url "$url" --arg h "$hdr" --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
+      '{mcpServers:(
+         {}
+         + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/tools/bin/ha-mcp",args:[],env:{HOMEASSISTANT_URL:$hau,HOMEASSISTANT_TOKEN:$hat}}} else {} end)
+       )}' > "$MCP_FILE"
+    extra+=(--mcp-config "$MCP_FILE")
+    exec "$CLAUDE_RUNNER_CLAUDE_BIN" "$@" ${extra[@]+"${extra[@]}"}
