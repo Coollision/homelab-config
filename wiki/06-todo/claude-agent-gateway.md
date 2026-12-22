@@ -29,8 +29,7 @@ auto-sync off.
 Open for the PoC:
 
 - [ ] **Guard for `master`:** review the branch ruleset, and give sessions a narrower token or a separate identity.
-- [ ] **Leftovers of the first `claude-remote` experiment** in namespace `claude` (Deployment at 0 replicas, PVC,
-      ServiceAccount, ConfigMap, NetworkPolicy, ClusterRoleBinding `claude-remote-view`): remove them.
+- [x] **Leftovers of the first `claude-remote` experiment** in namespace `claude`: removed 2026-12-22.
 - [ ] **Security review follow-ups** and the decision to keep it, then promote with `/promote-test-app`.
 
 ## Goal and terms {#goal}
