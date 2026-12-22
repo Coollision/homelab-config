@@ -1,17 +1,20 @@
-# NAS arrs (formats only, private URL from Vault via env): applied by the separate `configarr-nas` CronJob, which stays DRY_RUN=true
-# and suspended until the NAS format/score plan is decided. Same customFormatDefinitions as config.yml.
+# NAS arrs (other site): cluster formats and scores, applied by the `configarr-nas` CronJob.
+# Safety: no quality_profiles block (profiles are never created/changed/deleted), no quality_definition, no includes, no delete flags.
+# Definitions for formats that already exist on the NAS carry the NAS names and NAS regexes, so Configarr adopts them in place (no-op).
+# Only change vs before: Remux -50 -> -200 (cluster score); LQ Groups, YIFY/YTS, Dutch Audio and Language: Not Original are created UNSCORED
+# (his profiles have minFormatScore 0, a negative score would reject those releases; YTS is an enabled indexer).
 customFormatDefinitions:
   - trash_id: own-x265-hevc
-    name: "x265 (HEVC)"
+    name: "x265 HEVC"
     trash_scores: {default: 0}
     includeCustomFormatWhenRenaming: false
     specifications:
-      - name: "x265 (HEVC)"
+      - name: "x265 HEVC"
         implementation: ReleaseTitleSpecification
         negate: false
         required: false
         fields:
-          value: "(?:x|h)\\.?265|hevc"
+          value: "\\b(x265|h265|HEVC)\\b"
   - trash_id: own-remux
     name: "Remux"
     trash_scores: {default: 0}
@@ -24,16 +27,16 @@ customFormatDefinitions:
         fields:
           value: "\\bremux\\b"
   - trash_id: own-br-disk-raw
-    name: "BR-DISK / Raw"
+    name: "BR-DISK"
     trash_scores: {default: 0}
     includeCustomFormatWhenRenaming: false
     specifications:
-      - name: "BR-DISK / Raw"
+      - name: "BR-DISK"
         implementation: ReleaseTitleSpecification
         negate: false
         required: false
         fields:
-          value: "\\b(BR-?DISK|COMPLETE.?BLURAY|AVC|VC-?1|MPEG-?2)\\b|\\bISO\\b"
+          value: "\\b(BR-?DISK|BluRay-?DISK|Complete.?BluRay|Full.?BluRay)\\b"
   - trash_id: own-preferred-avoid-yify-yts
     name: "Preferred Avoid: YIFY/YTS"
     trash_scores: {default: 0}
@@ -184,34 +187,94 @@ customFormatDefinitions:
           exceptLanguage: false
 
 radarr:
-  # nas: formats only, no profile and no assign_scores_to, so nothing on the NAS profiles changes. Remux is left out on purpose:
-  # the NAS already has its own 'Remux' and a same-name format would be overwritten in place.
   nas:
     base_url: !env NAS_RADARR_URL
     api_key: !env RADARR_API_KEY
     custom_formats:
-      - trash_ids: [own-x265-hevc]  # x265 (HEVC)
-      - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
-      - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
+      - trash_ids: [own-br-disk-raw]  # BR-DISK  # keep his stricter -10000 (a block either way)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "download until 2160p", score: -10000}
       - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
-      - trash_ids: [own-lq-groups]  # LQ Groups
-      - trash_ids: [own-dutch-audio]  # Dutch Audio
-      - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p
-      - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p
-      - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p
-      - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "download until 2160p", score: -10000}
+      - trash_ids: [own-lq-groups]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-preferred-avoid-yify-yts]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-remux]  # Remux
+        assign_scores_to:
+          - {name: "Any", score: -200}
+          - {name: "SD", score: -200}
+          - {name: "HD-720p", score: -200}
+          - {name: "HD-1080p", score: -200}
+          - {name: "Ultra-HD", score: -200}
+          - {name: "HD - 720p/1080p", score: -200}
+          - {name: "download until 2160p", score: -200}
+      - trash_ids: [own-x265-hevc]  # x265 HEVC  # keep his current x265 scores (no HEVC push onto 720p/1080p profiles)
+        assign_scores_to:
+          - {name: "Any", score: 50}
+          - {name: "Ultra-HD", score: 50}
+          - {name: "download until 2160p", score: 150}
+      - trash_ids: [own-dutch-audio]  # Dutch Audio: created unscored (cluster scores it only on a Dutch profile the NAS does not have)
+      - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: 100}
+      - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: 100}
+      - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: -100}
+      - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: -100}
 
 sonarr:
-  # nas: formats only, no profile and no assign_scores_to, so nothing on the NAS profiles changes. Remux is left out on purpose:
-  # the NAS already has its own 'Remux' and a same-name format would be overwritten in place.
   nas:
     base_url: !env NAS_SONARR_URL
     api_key: !env SONARR_API_KEY
     custom_formats:
-      - trash_ids: [own-language-not-original]  # Language: Not Original
-      - trash_ids: [own-x265-hevc]  # x265 (HEVC)
-      - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
-      - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
+      - trash_ids: [own-br-disk-raw]  # BR-DISK  # keep his stricter -10000 (a block either way)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "basic quality", score: -10000}
       - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
-      - trash_ids: [own-lq-groups]  # LQ Groups
-      - trash_ids: [own-dutch-audio]  # Dutch Audio
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "basic quality", score: -10000}
+      - trash_ids: [own-lq-groups]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-preferred-avoid-yify-yts]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-remux]  # Remux
+        assign_scores_to:
+          - {name: "Any", score: -200}
+          - {name: "SD", score: -200}
+          - {name: "HD-720p", score: -200}
+          - {name: "HD-1080p", score: -200}
+          - {name: "Ultra-HD", score: -200}
+          - {name: "HD - 720p/1080p", score: -200}
+          - {name: "basic quality", score: -200}
+      - trash_ids: [own-x265-hevc]  # x265 HEVC  # keep his current x265 scores (no HEVC push onto 720p/1080p profiles)
+        assign_scores_to:
+          - {name: "Ultra-HD", score: 50}
+      - trash_ids: [own-dutch-audio]  # Dutch Audio: created unscored (cluster scores it only on a Dutch profile the NAS does not have)
+      - trash_ids: [own-language-not-original]  # Language: Not Original (unscored, as on the cluster)
