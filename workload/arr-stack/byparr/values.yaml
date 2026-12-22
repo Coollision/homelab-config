@@ -13,13 +13,15 @@ config:
   BROWSER_TIMEZONE: Europe/Brussels
 
 resources:
-  # Firefox-based (not Chromium) but same shape as flaresolverr: start at 512Mi/1Gi, check real usage after first solves.
+  # Measured 2026-12-22: idle 120-135Mi, but a burst of 4 parallel solves (and cloudflare.com alone) hit 1Gi: OOMKilled twice,
+  # and once the pod stayed wedged at the limit. 500m CPU also made even plain pages take 12s+. So more headroom than flaresolverr,
+  # which only survives bursts because it recovers by itself. Retest, then tune; /dev/shm below counts against the limit.
   requests:
-    cpu: 10m
-    memory: 512Mi
+    cpu: 50m
+    memory: 768Mi
   limits:
-    cpu: 500m
-    memory: 1Gi
+    cpu: 1000m
+    memory: 1536Mi
 
 podSecurityContext:
   fsGroup: 1000
@@ -29,11 +31,19 @@ storage:
     mountPath: /dev/shm
     nameSuffix: shm
     medium: Memory
-    sizeLimit: 512Mi
+    sizeLimit: 256Mi
 probes:
   # Port only opens after the start-up GeoIP download, so tcpSocket doubles as readiness. /health runs a real browser solve: too heavy for a probe.
+  # Liveness uses GET / (cheap 301, no browser): a TCP check stayed green while the pod was wedged at its memory limit and never recovered.
   liveness:
-    tcpSocket:
+    httpGet:
+      path: /
       port: web
     initialDelaySeconds: 30
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    tcpSocket:
+      port: web
     periodSeconds: 10
