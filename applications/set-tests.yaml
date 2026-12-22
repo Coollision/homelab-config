@@ -6,6 +6,11 @@ metadata:
 spec:
   goTemplate: true
   goTemplateOptions: ["missingkey=error"]
+  # Never delete generated Applications (and never cascade-delete their resources) when a test dir disappears:
+  # promoting an app means removing its test dir, which must not take the live app down. Clean up by hand.
+  syncPolicy:
+    applicationsSync: create-update
+    preserveResourcesOnDeletion: true
   ignoreApplicationDifferences:
     - jqPathExpressions:
         - .spec.syncPolicy
@@ -35,6 +40,11 @@ spec:
         server: https://kubernetes.default.svc
       syncPolicy:
         automated:
+          # OFF on purpose: `tests` is a playground branch. With selfHeal on, ArgoCD reverts live edits (patched
+          # ConfigMaps, by-hand test runs) within seconds. After a push to `tests`, sync by hand
+          # (`argocd app sync <app>`); enable it per app only when no live edits are in flight.
+          # Was set live long ago; recorded here so git matches the cluster (see tests/README.md).
+          enabled: false
           selfHeal: true
           prune: true
         syncOptions:
