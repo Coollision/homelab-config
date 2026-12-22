@@ -215,6 +215,21 @@ an indexer uses it when it carries the same tag. That setting lives only in Prow
   movies/music) and `Nyaa.si` (anime) also add unique releases. EZTV, ExtraTorrent.st, Torrent Downloads, SubsPlease, Magnet Cat (HTTP 429)
   and TorrentsCSV are not worth enabling. They stay disabled until enabled deliberately; the four Cloudflare-tagged ones are retagged to `byparr`.
 
+## NAS arrs fed by the cluster Prowlarr {#nas-prowlarr}
+
+The NAS Sonarr/Radarr (other site) get their indexers from the **cluster** Prowlarr: applications `Sonarr NAS` / `Radarr NAS`
+(`fullSync`, tag `nas-<owner>`, tag id 3) sync only the indexers carrying that tag (The Pirate Bay, Knaben, YTS, LimeTorrents).
+The NAS Prowlarr's own applications are set to `disabled` (container still running, to be stopped after an explicit go).
+Synced entries are named `<indexer> (Prowlarr)`; two Prowlarrs must never both sync into one arr (name clash, flapping).
+
+- Rollback: set the cluster apps to `disabled`, set the NAS Prowlarr apps back to `fullSync`, delete the cluster-synced entries
+  first so names don't clash; the NAS Prowlarr config backup is the last resort.
+- Not done: Download Station as download client in the cluster Prowlarr (needs a DSM account in Vault), removal of the NAS Prowlarr and
+  FlareSolverr containers (and `links:` in his compose file), cleanup of old disabled `(Prowlarr)` entries on the NAS arrs.
+- The Synology reverse proxy in front of the NAS arrs has a 60 s timeout. Cluster-to-NAS API calls take 0.04-2.6 s and NAS-originated calls
+  (Prowlarr, Download Station, Bazarr) bypass the proxy, so it only matters for a slow interactive search in a browser. A 504 there means a slow
+  indexer: disable it for interactive search or lower its timeout, do not raise the proxy.
+
 ## Configarr (config as code for Sonarr/Radarr) {#configarr}
 
 `workload/arr-stack/configarr` is a CronJob that syncs our own custom formats and the profile `download until 2160p - original lang`
