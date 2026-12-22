@@ -2,8 +2,9 @@
 Configarr: syncs Sonarr/Radarr custom formats + one quality profile from config.yml (config-as-code).
 shared-lib has no CronJob support, hence raw templates (no Deployment, no Service, no ingress).
 
-SHIPPED SAFE: suspend: true AND DRY_RUN=true. Nothing is written to any arr until BOTH are changed in
-separate, explicit commits (see wiki 03-media-stack). A manual run works while suspended:
+Two CronJobs: `configarr` (cluster arrs, config.yml, DRY_RUN=false) and `configarr-nas` (the dad's NAS arrs, config-nas.yml,
+stays DRY_RUN=true + suspended until the NAS format/score plan is decided; DRY_RUN is global per run, hence two jobs).
+Go-live of `configarr` was two explicit commits: DRY_RUN=false + one manual run, then suspend: false (see wiki 03-media-stack). A manual run works while suspended:
   kubectl -n arr-stack create job --from=cronjob/configarr dry1 && kubectl -n arr-stack logs -f job/dry1
 DRY_RUN prints a field-level diff against the live arr and writes nothing.
 
@@ -37,6 +38,15 @@ data:
   config.yml: |
 {{ .Files.Get "config.yml" | indent 4 }}
 ---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: configarr-nas
+  namespace: {{ .Release.Namespace }}
+data:
+  config.yml: |
+{{ .Files.Get "config-nas.yml" | indent 4 }}
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -65,7 +75,63 @@ spec:
                 - secretRef:
                     name: configarr-env
               env:
-                # Flip to "false" in a separate commit only after the user's go.
+                # Cluster arrs: real run (diff was empty in the dry runs, so it adopts in place and changes nothing).
+                - name: DRY_RUN
+                  value: "false"
+                - name: LOG_LEVEL
+                  value: info
+                - name: STOP_ON_ERROR
+                  value: "true"
+                - name: GIT_TERMINAL_PROMPT
+                  value: "0"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 192Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: repos
+                  mountPath: /app/repos
+                - name: config
+                  mountPath: /app/config/config.yml
+                  subPath: config.yml
+          volumes:
+            - name: repos
+              emptyDir: {}
+            - name: config
+              configMap:
+                name: configarr
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: configarr-nas
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Suspended on purpose (see header). Schedule is a placeholder for when it goes live (weekly, Sunday 04:00).
+  suspend: true
+  schedule: "0 4 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # A run takes ~15-20 s; the deadline only catches hangs (e.g. unreachable arr).
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: configarr
+              image: ghcr.io/raydak-labs/configarr:1.43.0
+              tty: false
+              envFrom:
+                - secretRef:
+                    name: configarr-env
+              env:
+                # NAS arrs: stays a dry run (and suspended) until the format/score plan for his profiles is decided.
                 - name: DRY_RUN
                   value: "true"
                 - name: LOG_LEVEL
@@ -91,4 +157,4 @@ spec:
               emptyDir: {}
             - name: config
               configMap:
-                name: configarr
+                name: configarr-nas
