@@ -62,6 +62,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **slskd** | Soulseek client (music inbox) | config PVC + downloads subPaths | — |
 | **music-intake** | Tags and files finished slskd downloads into the music library | job-state PVC + downloads/music NFS | SQLite |
 | **Prefetcharr** | Pre-fetches upcoming episodes based on viewing progress | — (no Service, outbound-only) | — |
+| **Cleanuparr** | Removes stalled/failed/slow downloads from the arr queues and re-searches | config PVC | SQLite |
 | **Spotweb** | Spotnet index (Dutch and Flemish Usenet releases), exposes a Newznab API | none (stateless) | native Postgres (own DB and role) |
 | **spotnet-proxy** | Newznab title normaliser between Prowlarr and Spotweb | none (stateless, script in a ConfigMap) | — |
 
@@ -183,6 +184,41 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Cleanuparr (download queue cleanup) {#cleanuparr}
+
+`workload/arr-stack/cleanuparr`, internal ingress only (`cleanuparr.<domain>`), 1Gi Longhorn config volume, port 11011.
+Scope for now is **queue cleaning only**: it watches the Sonarr/Radarr/Lidarr queues and the two download clients and
+removes stalled, failed, slow and metadata-stuck items (optionally blocklisting the release and triggering a new
+search). It never touches the media files: keep **Malware Blocker**, **Download Cleaner** (seeding / hardlink
+handling) and any unlinked/orphan handling disabled until that is decided deliberately.
+
+Like the arrs, its settings live only in its own config volume (not in git). They were applied once through its API
+(`/api/auth/setup/*`, `/api/configuration/*`, `/api/queue-rules/*`); the UI login is in Vault
+`kv/workload/arr-stack/cleanuparr` (`user`, `password`). Reapply after a config volume loss:
+
+- Arr instances: Sonarr (API version 4), Radarr (6), Lidarr (3) on `http://<app>-service:<port>`, API keys from Vault
+  `kv/workload/arr-stack/<app>~api-key`. Failed-import strikes: 5 per arr.
+- Extra instances "Sonarr NAS" / "Radarr NAS": the separate Sonarr/Radarr on the remote NAS (`http://<nas-sonarr-host>`,
+  `<nas-radarr-host>`, reachable over the site link; its proxy first has to allow the cluster's source address). Same API
+  keys as the cluster pair. Its only download client is Synology Download Station, which Cleanuparr does not support,
+  so for these only arr-side checks can work (stalled/errored torrent cleanup needs a supported client).
+- Download clients: qBittorrent `http://qbittorrent-service:8080` and SABnzbd `http://sabnzbd-service:8080`, credentials
+  from their Vault entries. Their NetworkPolicies already allow ingress from the namespace.
+- Queue cleaner: every 10 minutes. Stall rule for **public** torrents only (6 strikes, reset on progress), errored
+  3 strikes, stuck on metadata 5 strikes, failed import 5 strikes. Private torrents are ignored and never deleted from
+  the client. Strikes expire after 24 h without a hit (`strikeInactivityWindowHours`).
+- Slack: no native provider, so an **Apprise (CLI mode)** provider "Slack" (the CLI ships in the image) posts to the
+  same channel/webhook as the alerts (`kv/system/monitoring/monitoring~slack-webhook-url`, as an Apprise `slack://`
+  URL). Only real actions notify: item removed, download stopped, category changed, force-imported, search triggered.
+  Strike warnings are off on purpose (noise).
+- Off on purpose: Seeker (it would trigger searches in the arrs), Malware Blocker, Download Cleaner, Blacklist sync,
+  slow rule. Enable one by one only after deciding it deliberately.
+- **Auth is off** (`general.auth.disableAuthForLocalAddresses`): Traefik reaches the pod from a private address, so
+  everyone who can reach the internal ingress is admin without logging in. Keep it off any external ingress: the UI
+  shows the arr and download-client credentials. The admin account stays in Vault for when auth is turned back on.
+- Dry run was on until the queues were checked (empty at setup time, so nothing was exercised yet). `general.dryRun`
+  switches it back on.
 
 ## Spotnet proxy (title normaliser) {#spotnet-proxy}
 
