@@ -53,8 +53,8 @@ metadata:
   name: configarr
   namespace: {{ .Release.Namespace }}
 spec:
-  # Suspended on purpose (see header). Schedule is a placeholder for when it goes live (weekly, Sunday 04:00).
-  suspend: true
+  # Live: weekly, Sunday 04:00. A real run is a no-op while the arrs match config.yml; it re-applies the own formats and the one owned profile.
+  suspend: false
   schedule: "0 4 * * 0"
   concurrencyPolicy: Forbid
   successfulJobsHistoryLimit: 3
@@ -109,7 +109,7 @@ metadata:
   name: configarr-nas
   namespace: {{ .Release.Namespace }}
 spec:
-  # Suspended on purpose (see header). Schedule is a placeholder for when it goes live (weekly, Sunday 04:00).
+  # Suspended on purpose: NAS arrs stay a dry run until the format/score plan for his profiles is decided.
   suspend: true
   schedule: "0 4 * * 0"
   concurrencyPolicy: Forbid
