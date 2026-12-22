@@ -2,11 +2,36 @@
 
 [← Back to Home](../Home.md) · Related: [Voice](../02-smarthome/voice.md) · [Home Assistant](../02-smarthome/home-assistant.md) · [Windmill pilot](windmill-pilot.md)
 
-> **Status (2026-11-22): planned, nothing deployed.** Two things on the Claude Team seat, built in two phases:
-> a **Remote Control pod** (`claude-remote`, the main use case: drive Claude Code sessions that run in the cluster
-> from the phone) and a **small gateway** (a Home Assistant chat agent plus text clean-up for n8n). **v1 is the
-> testing phase**, deployed from the `tests` branch; **v2 makes it production**. Decisions below come from a design
-> review and a question-by-question walk-through on 2026-11-22.
+> **Status (2026-12-22): a self-hosted environment PoC is running** from the `tests` branch, see
+> [Self-hosted environment](#self-hosted). It covers the main use case (drive Claude Code sessions in the cluster from
+> the phone) and replaces the planned Remote Control pod (`claude-remote`). The **small gateway** (a Home Assistant
+> chat agent plus text clean-up for n8n) is still planned, nothing deployed. The sections after the PoC keep the
+> design decisions of 2026-11-22; where they differ from the PoC, the PoC is what runs.
+
+## Self-hosted environment (PoC) {#self-hosted}
+
+claude.ai/code sessions that run on our own cluster: one Job and pod per session, fresh disk. Manifests and setup steps
+are on the `tests` branch in `tests/claude/claude-self-hosted/` (README there). ArgoCD app `claude-self-hosted`,
+auto-sync off.
+
+| Part | What runs |
+|---|---|
+| Orchestrator | Deployment in namespace `claude`; holds the environment secret; the spawn hook creates a Job in `claude-runners` (max 10 sessions, 8 hour deadline) |
+| Account gate | Allowlist in the Secret `claude-allowed-accounts`, checked by the spawn hook and again by the session wrapper. Other org members can queue a session, it fails |
+| Access | **Admin on purpose** (replaces the "no cluster credentials" rule in [Common rules](#common)): the session ServiceAccount is bound to `cluster-admin`, plus `argocd --core`, ansible and SSH with a dedicated key |
+| Vault | Kubernetes auth, role `claude-session`, read-only on `kv/claude-session/*`, token revoked after loading. Paths: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh`, `memory`, `skills`, `ansible-inventory`, optional `k8s-mcp`. `kv/workload/claude` holds the node CIDR and WAN IP for the NetworkPolicy |
+| GitHub | `GH_TOKEN` gives full `gh` and `git push` (replaces the separate push identity in [Pushing changes](#remote-push)). Force-push is denied in managed settings, which is a guard rail only |
+| Home Assistant | The live config volume is mounted read-write at `/ha-config` (replaces "never mount" in [Parked](#parked)), and `ha-mcp` runs over stdio inside the session pod |
+| Permissions | Managed settings from a ConfigMap; removals in Home Assistant and `kubectl delete` of namespaces, PVs, PVCs and Longhorn volumes ask on the phone. Prefix rules like these are guard rails, not a security boundary |
+| Tools | Seeded onto a shared volume by a sync-hook Job; some are fetched as "latest" |
+| Deadline | Update the runners before 2027-02-16 (auto mode server checks) |
+
+Open for the PoC:
+
+- [ ] **Guard for `master`:** review the branch ruleset, and give sessions a narrower token or a separate identity.
+- [ ] **Leftovers of the first `claude-remote` experiment** in namespace `claude` (Deployment at 0 replicas, PVC,
+      ServiceAccount, ConfigMap, NetworkPolicy, ClusterRoleBinding `claude-remote-view`): remove them.
+- [ ] **Security review follow-ups** and the decision to keep it, then promote with `/promote-test-app`.
 
 ## Goal and terms {#goal}
 
@@ -63,6 +88,9 @@ tracking master's `lib/` for as long as v1 runs.
 | Transcripts and worktrees | One-shot gateway calls and phone sessions leave transcripts on the PVC; phone sessions (remote pod only, the gateway has no git) also leave git worktrees. Set a transcript cleanup period and prune worktrees. |
 
 ## Remote sessions: `claude-remote` {#remote-sessions}
+
+> **Superseded by the [self-hosted environment](#self-hosted)** (2026-12-22): no pod holds a claude.ai login. Kept for
+> the reasoning.
 
 Full Claude Code sessions that run **in the cluster**, driven from the Claude mobile app or claude.ai/code. Researched
 2026-11-22 from the [Remote Control docs](https://code.claude.com/docs/en/remote-control); items marked *unconfirmed*
@@ -222,8 +250,7 @@ client needs them.
 - **Named sessions** (`session: <name>`; use a per-profile namespace uuid for `uuid5`, not string concatenation, and
   reject raw uuids from other profiles), **files / PDFs / images** (content blocks, `/files`), the **Anthropic-style
   `/v1/messages`** endpoint and `DELETE /sessions`.
-- **Self-hosted environments for cloud sessions** (Team/Enterprise): would run claude.ai/code sessions on our own
-  cluster without a pod holding a login. Only the summary was read; auth and network model unknown.
+- **Self-hosted environments for cloud sessions**: no longer parked, see [Self-hosted environment](#self-hosted).
 
 ## Open questions {#open-questions}
 
@@ -231,7 +258,7 @@ client needs them.
 - [x] **Namespace:** dedicated `claude` (`tests/claude/...`, later `workload/claude/...`). HA and n8n reach the gateway
       across namespaces: no NetworkPolicy exists under `workload/` today (only `cert-push` and Longhorn in `system/`),
       and the gateway's own ingress policy admits them explicitly.
-- [ ] **Remote Control checks:** flip the admin toggle, keep Trusted Devices off; does a `.credentials.json` made on the
+- [ ] **Remote Control checks** (moot while the self-hosted PoC is used, like the other `claude-remote` items below): flip the admin toggle, keep Trusted Devices off; does a `.credentials.json` made on the
       laptop work headless, how long does a login last, does the first-start prompt state persist, which hosts does the
       streaming channel use?
 - [x] **Replicas ignore for the CronJob:** hand-written entry for `claude-remote` in `applications/set-tests.yaml`
@@ -260,7 +287,7 @@ v1 (testing, `tests` branch):
 
 - [x] **First (merge part done, checked 2026-11-28):** merge `master` into the `tests` branch (merge, no force-push) so `shared-lib` is current, and get the
       `applications/set-tests.yaml` replicas-ignore diff approved.
-- [ ] `claude-remote`: values, PVC, Vault-seeded credential (seed once), settings file with the allowlist, egress
+- [ ] ~~`claude-remote`~~ (replaced by the [self-hosted PoC](#self-hosted)): values, PVC, Vault-seeded credential (seed once), settings file with the allowlist, egress
       policy, one-time `kubectl exec -it` bootstrap, CronJob scaler, expiry alert, push token and scan.
 - [ ] `claude-gateway`: script, profile config, values (small neighbour such as `whisper`, remembering its dependencies
       are not preinstalled), Vault keys, egress policy; test chat, then passthrough with entity allowlist.
