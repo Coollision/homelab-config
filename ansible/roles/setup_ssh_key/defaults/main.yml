@@ -2,3 +2,7 @@
 # ssh_public_key has no default on purpose: set it in the private inventory.
 # true = remove all other keys from authorized_keys (lockout risk, opt-in only).
 setup_ssh_key_exclusive: false
+# Optional extra authorized_keys lines (full lines, options allowed). Set in the private inventory, never in git:
+# ssh_extra_keys:
+#   - 'from="<lan-cidr>,<pod-cidr>" ssh-ed25519 AAAA...replace-me service-key'
+# Keys to remove again (rotation): -e '{"ssh_revoke_keys": ["ssh-ed25519 AAAA..."]}'. See scripts/rotate-claude-ssh-key.sh.

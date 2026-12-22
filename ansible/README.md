@@ -43,6 +43,7 @@ ansible-playbook playbooks/dns_teardown.yml --limit <node>
 | `longhorn_disk_device` | `host_vars` (masters with a Longhorn disk) | use `/dev/disk/by-id/...` or `/dev/disk/by-partuuid/...`; mounted by UUID |
 | `longhorn_disk_allow_format` | `host_vars` | default `false`; must be `true` to format an empty disk |
 | `ssh_public_key` | `group_vars/nodes.yml` | required by `setup-ssh-keys.yml`; `setup_ssh_key_exclusive: true` to drop other keys |
+| `ssh_extra_keys` | `group_vars/nodes.yml` | optional list of full authorized_keys lines (options allowed, e.g. `from="..."`), kept by `setup_ssh_key_exclusive` |
 | `dns_key_name`, `dns_key_secret`, `dns_server_ip`, `dns_zone_name` | `group_vars` | no defaults; keep the TSIG secret out of git |
 | `k3s_registries` | `group_vars/k3scluster.yml` | `{}` for none |
 
