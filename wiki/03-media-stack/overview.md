@@ -226,8 +226,8 @@ Synced entries are named `<indexer> (Prowlarr)`; two Prowlarrs must never both s
   first so names don't clash; the NAS Prowlarr config backup is the last resort.
 - Prowlarr has a download client `nas-<owner>-download-station` (login in Vault `kv/workload/arr-stack/nas-download-station`, copied from his Sonarr
   client). It is only used for manual grabs from the Prowlarr UI; Prowlarr does not keep tags on download clients, so it is not tagged.
-- Not done: removal of the NAS Prowlarr and
-  FlareSolverr containers (and `links:` in his compose file), cleanup of old disabled `(Prowlarr)` entries on the NAS arrs.
+- His Prowlarr and FlareSolverr containers and their images are removed (compose entries commented out; `/volume1/docker/prowlarr/config` kept).
+  Not done: cleanup of the old disabled `(Prowlarr)` entries on the NAS arrs.
 - The Synology reverse proxy in front of the NAS arrs has a 60 s timeout. Cluster-to-NAS API calls take 0.04-2.6 s and NAS-originated calls
   (Prowlarr, Download Station, Bazarr) bypass the proxy, so it only matters for a slow interactive search in a browser. A 504 there means a slow
   indexer: disable it for interactive search or lower its timeout, do not raise the proxy.
@@ -249,8 +249,11 @@ Sonarr 4.0.20 both work, runs are idempotent, ~15-20 s, ~144 MB).
   `STOP_ON_ERROR=true`, `tty: false`, `GIT_TERMINAL_PROMPT=0` (a wrong key exits 0 otherwise; without GitHub a TTY hangs on a credential prompt).
 - The owned profile has its min/cutoff/upgrade settings, managed scores and quality order reset on every run. A quality disabled by hand
   on it is not re-enabled.
-- NAS: it has its own formats/scores (different names such as `x265 HEVC`, Remux -50) and profiles. The NAS entries therefore only
-  create the missing formats (unscored, harmless); owning NAS profiles needs a separate design.
+- NAS (real runs since 2026-12-22, CronJob `configarr-nas` still suspended, run it by hand): `config-nas.yml` names the definitions
+  after his existing formats (`x265 HEVC`, `BR-DISK`, same regexes) so Configarr adopts them in place; only Remux -50 -> -200 changed on his
+  7 profiles, and LQ Groups, YIFY/YTS, Dutch Audio (Sonarr also Language: Not Original) were created **unscored** on purpose: his profiles have
+  `minFormatScore` 0, a negative score would reject those releases outright (YTS is an enabled indexer). Profiles, quality sizes and delete flags
+  are not managed there. Before-state dumps of his formats/profiles were taken before the first real run (rollback = reapply those scores).
 - Go live in two commits: set `DRY_RUN` to `"false"` and run one job by hand and check the diff, then `suspend: false` (weekly, Sunday 04:00).
 
 ## Cleanuparr (download queue cleanup) {#cleanuparr}
