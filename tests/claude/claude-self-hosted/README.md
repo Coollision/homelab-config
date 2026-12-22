@@ -33,10 +33,12 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 ## Access model (admin on purpose)
 
 - Sessions are cluster-admin, can `kubectl exec`, restart pods and run `argocd --core`. The goal is fixing problems from
-  the road. The boundary is the account gate, the network policy and the Vault role, not RBAC.
+  the road. The boundary is the account gate and the network policy, not RBAC or Vault.
 - Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
   after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
   `identifier-patterns`.
+- Sessions can read, create and change every secret under `kv/`, but not delete or destroy (policy in setup step 4).
+  The wrapper revokes its own token; a session can log in again with its ServiceAccount.
 - `GH_TOKEN` gives full `gh` and `git push`, `master` included (some skills push there). Force-push is denied in
   managed settings, a guard rail only.
 - The `pre-push` identifier scan runs in sessions (`core.hooksPath=.githooks`) with the patterns from
@@ -53,8 +55,17 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 1. Owner: enable **Allow self-hosted environments** in the Claude admin settings and create an environment.
 2. `kubectl -n claude create secret generic claude-environment-secret --from-literal=environment-secret=<secret>`
 3. `kubectl -n claude create secret generic claude-allowed-accounts --from-literal=emails=<your account email>`
-4. Vault: role and policy `claude-session` (read-only on `kv/data/claude-session/*`, 15 min token, bound to the
-   ServiceAccount `claude-session` in `claude-runners`), plus `kv/workload/claude` with `node_cidr` and `wan_ip`.
+4. Vault: role `claude-session` (15 min token, bound to the ServiceAccount `claude-session` in `claude-runners`) with
+   the policy below, plus `kv/workload/claude` with `node_cidr` and `wan_ip`. `policy write` replaces the whole policy
+   and needs an admin token, so run it from your own machine:
+
+   ```sh
+   vault policy write claude-session - <<'EOF'
+   path "kv/data/*"     { capabilities = ["create", "read", "update", "patch"] }
+   path "kv/metadata/*" { capabilities = ["read", "list"] }
+   EOF
+   ```
+
 5. Copy the scan patterns (repeat after they change):
    `vault kv get -mount=kv -field=patterns shared/identifier-patterns | vault kv put -mount=kv claude-session/identifier-patterns patterns=-`
 6. Dispatch a session: `claude -p --environment <environment id> "<prompt>"` from inside the repo checkout.
