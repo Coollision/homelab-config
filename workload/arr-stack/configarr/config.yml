@@ -322,12 +322,13 @@ radarr:
           - {name: "download until 2160p - original lang", score: 150}
           - {name: "Dutch Audio", score: 80}
           - {name: "Ultra-HD", score: 80}
+  # nas: formats only, no profile and no assign_scores_to, so nothing on the NAS profiles changes. Remux is left out on purpose:
+  # the NAS already has its own 'Remux' and a same-name format would be overwritten in place.
   nas:
     base_url: !env NAS_RADARR_URL
     api_key: !env RADARR_API_KEY
     custom_formats:
       - trash_ids: [own-x265-hevc]  # x265 (HEVC)
-      - trash_ids: [own-remux]  # Remux
       - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
       - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
       - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
@@ -400,13 +401,14 @@ sonarr:
           - {name: "SD", score: 80}
           - {name: "Ultra-HD", score: 80}
           - {name: "HD - 720p/1080p", score: 80}
+  # nas: formats only, no profile and no assign_scores_to, so nothing on the NAS profiles changes. Remux is left out on purpose:
+  # the NAS already has its own 'Remux' and a same-name format would be overwritten in place.
   nas:
     base_url: !env NAS_SONARR_URL
     api_key: !env SONARR_API_KEY
     custom_formats:
       - trash_ids: [own-language-not-original]  # Language: Not Original
       - trash_ids: [own-x265-hevc]  # x265 (HEVC)
-      - trash_ids: [own-remux]  # Remux
       - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
       - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
       - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
