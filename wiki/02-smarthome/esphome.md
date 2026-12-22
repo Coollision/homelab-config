@@ -33,3 +33,40 @@ anything else.
 Enrolled in Sablier with a deliberately long session duration (hours, not minutes) — so a
 batch of firmware compiles and OTA pushes can run to completion without the pod scaling
 down mid-job.
+
+!!! warning "A long CLI session can still outlive the Sablier session"
+    `kubectl exec` traffic does not refresh the Sablier session, only requests through the ingress do. A
+    multi-device compile and OTA run that goes past the session duration loses its pod mid-compile and fails with
+    `container not found`. Hit the dashboard URL between steps, or re-scale and resume; `/config` is on the PVC so
+    nothing is lost.
+
+## Logs to Loki (syslog)
+
+All online devices send their logs (INFO and up) to the Alloy IoT syslog listener, see
+[Observability](../01-platform/observability.md). They land in Loki as `source="iot"`, with `hostname` = the device
+name and `app` = the ESPHome logger tag (`wifi`, `api`, `sensor`, ...).
+
+The block each device YAML carries (the address is `!secret syslog_host` in the PVC-only `secrets.yaml`, the load
+balancer address; never put it in this repo):
+
+```yaml
+time:
+  - platform: homeassistant   # no NTP needed, so no extra firewall rule
+    id: ha_time
+udp:
+  id: syslog_udp
+  addresses:
+    - !secret syslog_host
+syslog:
+  udp_id: syslog_udp
+  time_id: ha_time
+  port: 10556
+  format: RFC5424             # RFC3164 (the default) would not parse on this listener
+  level: INFO
+```
+
+- Needs no firewall change for new devices: the UniFi policy `IOT => SERVERS : syslog` allows the whole IoT zone to
+  that one address and port. Alloy rate-limits per device and overall, so a noisy device loses lines, not the cluster.
+- Measured cost on the ESP8266 boards: about 40% RAM and 41-43% flash with the block; ESP32 variants had room too, but
+  the C6 boards sit near 86% flash and the S2 near 70% RAM, so check before adding more components.
+- Without a valid time the timestamp is left out and Loki stamps the line on arrival.
