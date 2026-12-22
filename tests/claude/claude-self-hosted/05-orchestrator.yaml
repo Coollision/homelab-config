@@ -67,7 +67,7 @@ data:
             seccompProfile: {type: RuntimeDefault}
           containers:
             - name: runner
-              image: ${RUNNER_IMAGE:-node:22-bookworm}
+              image: ${RUNNER_IMAGE:?}
               command: ["/bin/bash", "/scripts/runner-start.sh"]
               env:
                 - {name: HOME, value: /tmp/home}
@@ -140,7 +140,7 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: orchestrator
-          image: node:22-bookworm
+          image: node:22.24.0-bookworm
           command: ["/bin/bash", "-c"]
           args:
             - |
@@ -154,11 +154,17 @@ spec:
                 --hooks-dir /etc/claude/hooks \
                 --min-idle "$MIN_IDLE" --expected-spawn-seconds 150 --hook-timeout 60
           env:
-            - {name: CLAUDE_VERSION, value: "2.1.355"}
-            - {name: KUBECTL_VERSION, value: "v1.36.6"}
+            - name: CLAUDE_VERSION
+              # renovate: datasource=npm depName=@anthropic-ai/claude-code
+              value: "2.1.355"
+            - name: KUBECTL_VERSION
+              # renovate: datasource=github-releases depName=kubernetes/kubernetes
+              value: "v1.36.6"
             - {name: MIN_IDLE, value: "0"}
             - {name: MAX_RUNNERS, value: "10"}
-            - {name: RUNNER_IMAGE, value: "node:22-bookworm"}
+            - name: RUNNER_IMAGE
+              # renovate: datasource=docker depName=node
+              value: "node:22.24.0-bookworm"
             - {name: KUBERNETES_SERVICE_HOST, value: kubernetes.default.svc}
             - {name: KUBERNETES_SERVICE_PORT, value: "443"}
             - {name: DISABLE_AUTOUPDATER, value: "1"}
