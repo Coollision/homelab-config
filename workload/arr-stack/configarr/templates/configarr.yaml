@@ -131,9 +131,10 @@ spec:
                 - secretRef:
                     name: configarr-env
               env:
-                # NAS arrs: stays a dry run (and suspended) until the format/score plan for his profiles is decided.
+                # NAS arrs: real run (plan decided 2026-12-22: Remux -200, new formats unscored). Stays suspended: run by hand
+                # (kubectl -n arr-stack create job --from=cronjob/configarr-nas <name>) until the first weeks of grabs look right.
                 - name: DRY_RUN
-                  value: "true"
+                  value: "false"
                 - name: LOG_LEVEL
                   value: info
                 - name: STOP_ON_ERROR
