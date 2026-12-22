@@ -2,6 +2,13 @@
 
 This folder contains applications deployed from the `tests` branch via the `tests` ApplicationSet. It allows rapid iteration without committing to `master`.
 
+## Auto-sync is off by default
+
+Apps from the `tests` branch are created with auto-sync **disabled** (`spec.syncPolicy.automated.enabled: false`, set in `applications/set-tests.yaml`).
+That is intentional: with `selfHeal` on, ArgoCD reverts live edits within seconds, which
+breaks experiments that patch ConfigMaps or run by-hand tests. After pushing to the `tests` branch, sync by hand (`argocd app sync <app>`). Turn
+auto-sync on for a single app only when you want GitOps behaviour for it and no live edits are in flight.
+
 ## Moving an app from `tests` to `system` or `workload`
 
 When an app is ready to move to production (`system/` or `workload/` on `master`), the ArgoCD Application is **owned** by the `tests` ApplicationSet. The `system-config` or `workloads` ApplicationSet can't adopt it while that ownership exists.

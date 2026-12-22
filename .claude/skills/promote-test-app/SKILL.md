@@ -7,6 +7,10 @@ disable-model-invocation: true
 
 # Promote `$ARGUMENTS` from tests → production
 
+**`tests/` apps have auto-sync OFF by default** (`automated.enabled: false`, set in `applications/set-tests.yaml`, by design so live edits survive a test run). A push to
+the `tests` branch therefore needs a manual `argocd app sync <app>`. Do not turn auto-sync on for a test app while someone is iterating with live edits
+(`selfHeal` reverts them in seconds). After promotion the target set's auto-sync applies (step 7).
+
 Authoritative procedure: `tests/README.md` ("Moving an app from tests to system or workload"). Follow it; this skill adds guard rails.
 **Order matters** (learned the hard way): master copy → remove the test dir on the `tests` branch → release ownerRef → verify. If you release
 the ownerRef while the test dir still exists, the `tests` set re-adds ownerRef + finalizer within seconds.
