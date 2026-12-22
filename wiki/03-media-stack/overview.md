@@ -205,7 +205,13 @@ proxy plus the same tag on an indexer picks which solver that indexer uses. That
 - The port only opens after Byparr's start-up GeoIP download, so first start takes a moment (a TCP probe doubles as
   readiness; `/health` runs a real browser solve and is too heavy for a probe).
 - Image tags have no `v` prefix. The image runs as uid 1000 itself and ignores PUID/PGID.
-- Memory starts at 512Mi request / 1Gi limit with a 512Mi in-memory `/dev/shm` that counts against the limit.
+- Memory: 768Mi request / 2Gi limit, 1 CPU, 256Mi in-memory `/dev/shm` (counts against the limit). The first 1Gi/500m values OOM-killed
+  it twice under load and once left it wedged while the TCP probe stayed green, so liveness is now `GET /` (cheap 301; `/health` runs a real solve).
+- Measured 2026-12-22 against FlareSolverr (v3.5.2, 1Gi/500m): Byparr solves ~2-3x faster (nowsecure 10-12 s vs 26-32 s, cloudflare.com 18 s
+  vs 41-43 s) and solved `kickasstorrents.to` (39 s) where FlareSolverr timed out at 65 s. A burst of 4 parallel solves fails on both (408/500 after
+  ~90 s); Byparr then recovers by itself within ~2 minutes (peak 1.5Gi), 2 parallel solves are fine. Keep parallel solves at about 2 per solver.
+- In Prowlarr both live as separate *FlareSolverr*-type proxies ("Byparr" with tag `byparr`, the existing one with tag `flare`); no enabled
+  indexer needs a solver today (the four Cloudflare-tagged ones are disabled), so switching is just retagging an indexer.
 
 ## Configarr (config as code for Sonarr/Radarr) {#configarr}
 

@@ -13,7 +13,7 @@ config:
   BROWSER_TIMEZONE: Europe/Brussels
 
 resources:
-  # Measured 2026-12-22: idle 120-135Mi, but a burst of 4 parallel solves (and cloudflare.com alone) hit 1Gi: OOMKilled twice,
+  # Measured 2026-12-22 (2Gi after a retest peaked at 1534Mi of 1536Mi under 4 parallel solves, no OOM but no headroom): idle 120-135Mi, but a burst of 4 parallel solves (and cloudflare.com alone) hit 1Gi: OOMKilled twice,
   # and once the pod stayed wedged at the limit. 500m CPU also made even plain pages take 12s+. So more headroom than flaresolverr,
   # which only survives bursts because it recovers by itself. Retest, then tune; /dev/shm below counts against the limit.
   requests:
@@ -21,7 +21,7 @@ resources:
     memory: 768Mi
   limits:
     cpu: 1000m
-    memory: 1536Mi
+    memory: 2Gi
 
 podSecurityContext:
   fsGroup: 1000
