@@ -3,7 +3,8 @@ SCRATCH (tests branch only): Configarr against the throwaway arr-test Sonarr/Rad
 Suspended CronJob on purpose; run by hand:
   kubectl -n arr-test create job --from=cronjob/arr-test-configarr smoke1 && kubectl -n arr-test logs -f job/smoke1
 The API keys are random throwaway values (in-cluster only, no ingress) matching arr-test-sonarr/-radarr values.
-Delete flags (delete_unmanaged_*) are OFF on purpose in this first version.
+Config = tested minimal production-style set (own formats + one profile, no TRaSH includes, delete flags OFF).
+Dry run: add env DRY_RUN=true (prints a diff report, writes nothing).
 */ -}}
 apiVersion: v1
 kind: Secret
@@ -22,96 +23,303 @@ metadata:
   namespace: {{ .Release.Namespace }}
 data:
   config.yml: |
-    trashGuideUrl: https://github.com/TRaSH-Guides/Guides
-    recyclarrConfigUrl: https://github.com/recyclarr/config-templates
-
-    # Own (non-TRaSH) custom formats, defined inline.
     customFormatDefinitions:
-      - trash_id: scratch-fake-payload-exe
-        trash_scores:
-          default: -10000
-        trash_description: "Scratch: release title ending in .exe"
-        name: "Fake Payload (.exe)"
+      - trash_id: own-x265-hevc
+        name: "x265 (HEVC)"
+        trash_scores: {default: 0}
         includeCustomFormatWhenRenaming: false
         specifications:
-          - name: Release title .exe
+          - name: "x265 (HEVC)"
             implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "(?:x|h)\\.?265|hevc"
+      - trash_id: own-remux
+        name: "Remux"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Remux"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\bremux\\b"
+      - trash_id: own-br-disk-raw
+        name: "BR-DISK / Raw"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "BR-DISK / Raw"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\b(BR-?DISK|COMPLETE.?BLURAY|AVC|VC-?1|MPEG-?2)\\b|\\bISO\\b"
+      - trash_id: own-preferred-avoid-yify-yts
+        name: "Preferred Avoid: YIFY/YTS"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Preferred Avoid: YIFY/YTS"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\b(YIFY|YTS)\\b"
+      - trash_id: own-fake-payload-exe
+        name: "Fake Payload (.exe)"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Fake Payload (.exe)"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\.exe\\b"
+      - trash_id: own-lq-groups
+        name: "LQ Groups"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "LQ Groups"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "(?i)\\b(RARBG|GalaxyRG|Telly|MeGusta|EZTV|HODL|SM737|BiTOR)\\b"
+      - trash_id: own-dutch-audio
+        name: "Dutch Audio"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Language Dutch"
+            implementation: LanguageSpecification
+            negate: false
+            required: false
+            fields:
+              value: 7
+              exceptLanguage: false
+          - name: "Title tag Dutch audio"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\b(NL|Dutch|Nederlands)[ ._-]?(gespr|gesproken|audio|dubbed|dub)\\b|\\bNL[ ._-]?GESPR\\b|(?<!sub[ ._-])(?<!subs[ ._-])(?<!subbed[ ._-])\\bDUTCH\\b(?![ ._-]?(subs?|subbed|subtitles?|ondertitel\\w*)\\b)"
+          - name: "Flemish"
+            implementation: LanguageSpecification
+            negate: false
+            required: false
+            fields:
+              value: 19
+              exceptLanguage: false
+          - name: "Flemish tag"
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: false
+            fields:
+              value: "\\b(FLEMISH|VLAAMS)\\b(?![ ._-]?(subs?|subbed|subtitles?|ondertitel\\w*)\\b)"
+      - trash_id: own-size-compact-2160p
+        name: "Size: Compact 2160p"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Resolution"
+            implementation: ResolutionSpecification
             negate: false
             required: true
             fields:
-              value: '\.exe$'
-      - trash_id: scratch-size-compact-1080p
-        trash_scores:
-          default: 50
-        trash_description: "Scratch: compact 1080p, 2-8 GB"
-        name: "Size: Compact 1080p"
-        includeCustomFormatWhenRenaming: false
-        specifications:
-          - name: Size 2-8 GB
+              value: 2160
+          - name: "Size"
             implementation: SizeSpecification
             negate: false
             required: true
             fields:
-              min: 2
+              min: 1
               max: 8
-
-    sonarr:
-      test:
-        base_url: http://arr-test-sonarr-service.{{ .Release.Namespace }}.svc.cluster.local:8989
-        api_key: !env SONARR_API_KEY
-        quality_definition:
-          type: series
-        include:
-          - template: sonarr-quality-definition-series
-          - template: sonarr-v4-quality-profile-web-1080p
-          - template: sonarr-v4-custom-formats-web-1080p
-        quality_profiles:
-          - name: Scratch Own
-            upgrade:
-              allowed: true
-              until_quality: WEB 1080p
-              until_score: 10000
-            min_format_score: 0
-            qualities:
-              - name: WEB 1080p
-                qualities:
-                  - WEBDL-1080p
-                  - WEBRip-1080p
-        custom_formats:
-          - trash_ids:
-              - scratch-fake-payload-exe
-            assign_scores_to:
-              - name: Scratch Own
-                score: -10000
+      - trash_id: own-size-oversized-2160p
+        name: "Size: Oversized 2160p"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Resolution"
+            implementation: ResolutionSpecification
+            negate: false
+            required: true
+            fields:
+              value: 2160
+          - name: "Size"
+            implementation: SizeSpecification
+            negate: false
+            required: true
+            fields:
+              min: 12
+              max: 1000
+      - trash_id: own-size-compact-1080p
+        name: "Size: Compact 1080p"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Resolution"
+            implementation: ResolutionSpecification
+            negate: false
+            required: true
+            fields:
+              value: 1080
+          - name: "Size"
+            implementation: SizeSpecification
+            negate: false
+            required: true
+            fields:
+              min: 1
+              max: 3.5
+      - trash_id: own-size-oversized-1080p
+        name: "Size: Oversized 1080p"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Resolution"
+            implementation: ResolutionSpecification
+            negate: false
+            required: true
+            fields:
+              value: 1080
+          - name: "Size"
+            implementation: SizeSpecification
+            negate: false
+            required: true
+            fields:
+              min: 7
+              max: 1000
+      - trash_id: own-language-not-original
+        name: "Language: Not Original"
+        trash_scores: {default: 0}
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: "Not Original Language"
+            implementation: LanguageSpecification
+            negate: true
+            required: false
+            fields:
+              value: -2
+              exceptLanguage: false
 
     radarr:
-      test:
-        base_url: http://arr-test-radarr-service.{{ .Release.Namespace }}.svc.cluster.local:7878
+      main:
+        base_url: http://arr-test-radarr-service.arr-test.svc.cluster.local:7878
         api_key: !env RADARR_API_KEY
         quality_definition:
-          type: movie
-        include:
-          - template: radarr-quality-definition-movie
-          - template: radarr-quality-profile-hd-bluray-web
-          - template: radarr-custom-formats-hd-bluray-web
+          qualities:
+            - {quality: "HDTV-1080p", min: 0, preferred: 25, max: 60}
+            - {quality: "WEBDL-1080p", min: 0, preferred: 25, max: 60}
+            - {quality: "WEBRip-1080p", min: 0, preferred: 25, max: 60}
+            - {quality: "Bluray-1080p", min: 0, preferred: 25, max: 60}
+            - {quality: "Remux-1080p", min: 0, preferred: 100, max: 150}
+            - {quality: "HDTV-2160p", min: 0, preferred: 40, max: 80}
+            - {quality: "WEBDL-2160p", min: 0, preferred: 40, max: 80}
+            - {quality: "WEBRip-2160p", min: 0, preferred: 40, max: 80}
+            - {quality: "Bluray-2160p", min: 0, preferred: 40, max: 80}
+            - {quality: "Remux-2160p", min: 0, preferred: 120, max: 190}
         quality_profiles:
-          - name: Scratch Own
-            upgrade:
-              allowed: true
-              until_quality: WEB 1080p
-              until_score: 10000
-            min_format_score: 0
+          - name: "download until 2160p - original lang"
+            language: Original
+            upgrade: {allowed: true, until_quality: "Remux-1080p", until_score: 250, min_format_score: 1}
+            min_format_score: -40
             qualities:
-              - name: WEB 1080p
+              - name: "Remux-2160p"
+              - name: "Bluray-2160p"
+              - name: "WEB 2160p"
                 qualities:
-                  - WEBDL-1080p
-                  - WEBRip-1080p
+                  - "WEBRip-2160p"
+                  - "WEBDL-2160p"
+              - name: "HDTV-2160p"
+              - name: "Remux-1080p"
+              - name: "Bluray-1080p"
+              - name: "WEB 1080p"
+                qualities:
+                  - "WEBRip-1080p"
+                  - "WEBDL-1080p"
+              - name: "HDTV-1080p"
+              - name: "Bluray-720p"
+              - name: "WEB 720p"
+                qualities:
+                  - "WEBRip-720p"
+                  - "WEBDL-720p"
+              - name: "HDTV-720p"
+              - name: "Bluray-576p"
+              - name: "Bluray-480p"
+              - name: "WEB 480p"
+                qualities:
+                  - "WEBRip-480p"
+                  - "WEBDL-480p"
+              - name: "DVD-R"
+              - name: "DVD"
+              - name: "SDTV"
+              - name: "DVDSCR"
+              - name: "REGIONAL"
         custom_formats:
-          - trash_ids:
-              - scratch-size-compact-1080p
+          - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
             assign_scores_to:
-              - name: Scratch Own
-                score: 50
+              - {name: "download until 2160p - original lang", score: -1000}
+              - {name: "HD-1080p", score: -1000}
+          - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -10000}
+              - {name: "HD-1080p", score: -10000}
+          - trash_ids: [own-lq-groups]  # LQ Groups
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -50}
+              - {name: "HD-1080p", score: -50}
+          - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -30}
+              - {name: "HD-1080p", score: -30}
+          - trash_ids: [own-remux]  # Remux
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -200}
+              - {name: "HD-1080p", score: -200}
+          - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: 100}
+          - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: 100}
+          - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -100}
+          - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: -100}
+          - trash_ids: [own-x265-hevc]  # x265 (HEVC)
+            assign_scores_to:
+              - {name: "download until 2160p - original lang", score: 150}
+              - {name: "HD-1080p", score: 80}
+
+    sonarr:
+      main:
+        base_url: http://arr-test-sonarr-service.arr-test.svc.cluster.local:8989
+        api_key: !env SONARR_API_KEY
+        custom_formats:
+          - trash_ids: [own-br-disk-raw]  # BR-DISK / Raw
+            assign_scores_to:
+              - {name: "HD-1080p", score: -1000}
+          - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
+            assign_scores_to:
+              - {name: "HD-1080p", score: -10000}
+          - trash_ids: [own-lq-groups]  # LQ Groups
+            assign_scores_to:
+              - {name: "HD-1080p", score: -50}
+          - trash_ids: [own-preferred-avoid-yify-yts]  # Preferred Avoid: YIFY/YTS
+            assign_scores_to:
+              - {name: "HD-1080p", score: -30}
+          - trash_ids: [own-remux]  # Remux
+            assign_scores_to:
+              - {name: "HD-1080p", score: -200}
+          - trash_ids: [own-x265-hevc]  # x265 (HEVC)
+            assign_scores_to:
+              - {name: "HD-1080p", score: 80}
 ---
 apiVersion: batch/v1
 kind: CronJob
@@ -127,19 +335,24 @@ spec:
   jobTemplate:
     spec:
       backoffLimit: 0
+      activeDeadlineSeconds: 300
       template:
         spec:
           restartPolicy: Never
           containers:
             - name: configarr
               image: ghcr.io/raydak-labs/configarr:1.43.0
-              tty: true
+              tty: false
               envFrom:
                 - secretRef:
                     name: arr-test-configarr-env
               env:
                 - name: LOG_LEVEL
-                  value: debug
+                  value: info
+                - name: STOP_ON_ERROR
+                  value: "true"
+                - name: GIT_TERMINAL_PROMPT
+                  value: "0"
               resources:
                 requests:
                   cpu: 50m
