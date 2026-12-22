@@ -1,0 +1,94 @@
+{{- /*
+Configarr: syncs Sonarr/Radarr custom formats + one quality profile from config.yml (config-as-code).
+shared-lib has no CronJob support, hence raw templates (no Deployment, no Service, no ingress).
+
+SHIPPED SAFE: suspend: true AND DRY_RUN=true. Nothing is written to any arr until BOTH are changed in
+separate, explicit commits (see wiki 03-media-stack). A manual run works while suspended:
+  kubectl -n arr-stack create job --from=cronjob/configarr dry1 && kubectl -n arr-stack logs -f job/dry1
+DRY_RUN prints a field-level diff against the live arr and writes nothing.
+
+Design choices (all proven in a scratch test, see wiki):
+- No TRaSH includes / quality_definition includes: they rewrote quality sizes and added unused formats.
+- No delete_unmanaged_* flags, ever: they delete formats we did not assign; keep the arrs authoritative for the rest.
+- Only the profile named in config.yml is owned; other profiles only get scores for the formats we define.
+- STOP_ON_ERROR=true: otherwise a wrong key or unreachable arr exits 0 and the Job looks green.
+- tty false + GIT_TERMINAL_PROMPT=0: with tty and no GitHub access Configarr hangs on a credential prompt.
+- The nas instances point at the NAS arrs (private URL from Vault, never in git); same api keys as the cluster pair.
+  A ~60 s proxy timeout sits in front of the NAS; writes are short so that is fine.
+*/ -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: configarr-env
+  namespace: {{ .Release.Namespace }}
+type: Opaque
+stringData:
+  RADARR_API_KEY: "<secret:kv/data/workload/arr-stack/radarr~api-key>"
+  SONARR_API_KEY: "<secret:kv/data/workload/arr-stack/sonarr~api-key>"
+  NAS_RADARR_URL: "<secret:kv/data/workload/arr-stack/configarr~nas-radarr-url>"
+  NAS_SONARR_URL: "<secret:kv/data/workload/arr-stack/configarr~nas-sonarr-url>"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: configarr
+  namespace: {{ .Release.Namespace }}
+data:
+  config.yml: |
+{{ .Files.Get "config.yml" | indent 4 }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: configarr
+  namespace: {{ .Release.Namespace }}
+spec:
+  # Suspended on purpose (see header). Schedule is a placeholder for when it goes live (weekly, Sunday 04:00).
+  suspend: true
+  schedule: "0 4 * * 0"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      # A run takes ~15-20 s; the deadline only catches hangs (e.g. unreachable arr).
+      activeDeadlineSeconds: 300
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: configarr
+              image: ghcr.io/raydak-labs/configarr:1.43.0
+              tty: false
+              envFrom:
+                - secretRef:
+                    name: configarr-env
+              env:
+                # Flip to "false" in a separate commit only after the user's go.
+                - name: DRY_RUN
+                  value: "true"
+                - name: LOG_LEVEL
+                  value: info
+                - name: STOP_ON_ERROR
+                  value: "true"
+                - name: GIT_TERMINAL_PROMPT
+                  value: "0"
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 192Mi
+                limits:
+                  memory: 512Mi
+              volumeMounts:
+                - name: repos
+                  mountPath: /app/repos
+                - name: config
+                  mountPath: /app/config/config.yml
+                  subPath: config.yml
+          volumes:
+            - name: repos
+              emptyDir: {}
+            - name: config
+              configMap:
+                name: configarr

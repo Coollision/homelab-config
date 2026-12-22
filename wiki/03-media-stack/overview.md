@@ -21,8 +21,8 @@ User ──▶ Jellyseerr (request UI)
         Radarr (movies) / Sonarr (TV)
               │  queries indexers synced from Prowlarr
               ▼
-        Prowlarr (indexer manager) ──▶ Jackett (meta-indexer) ──▶ FlareSolverr
-              │                                                    (Cloudflare bypass)
+        Prowlarr (indexer manager) ──▶ FlareSolverr / Byparr (Cloudflare bypass,
+              │                          only for indexers tagged for a solver)
               ▼
         download client (NOT part of this stack — lives outside it;
               Radarr/Sonarr only mount the shared downloads volume)
@@ -55,7 +55,7 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **Sonarr** | TV library manager | config PVC + shared downloads/series NFS | Postgres via `arr-lib` XML rewrite |
 | **Prowlarr** | Indexer aggregator, syncs into Radarr/Sonarr | config PVC only | Postgres via `arr-lib` XML rewrite |
 | **Bazarr** | Subtitle fetcher | config PVC + shared video/series NFS (read) | native Postgres |
-| **Jackett** | Secondary indexer proxy | config PVC only | — |
+| ~~Jackett~~ | Retired 2026-12-22 (dir `disabled-jackett`, config PVC kept for now); its indexers run natively in Prowlarr | — | — |
 | **FlareSolverr** | Cloudflare-challenge solver for indexers | — | — |
 | **Byparr** | Second Cloudflare solver (Firefox based, FlareSolverr API), runs next to FlareSolverr | — | — |
 | **Tautulli** | Media-server usage stats | config PVC | — |
@@ -185,6 +185,15 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Jackett retired {#jackett}
+
+Jackett was removed on 2026-12-22: its only consumer in Prowlarr (`jackett-idope`) pointed at an indexer that was never
+configured in Jackett and had failed since June 2024, and Radarr's direct `limetorrents` entry (last grab 2024-02) was replaced by
+the native Prowlarr `LimeTorrents` indexer. Prowlarr has native definitions for the same public trackers. The directory is
+renamed `workload/arr-stack/disabled-jackett` (excluded from discovery; ArgoCD removes the app, the Longhorn config volume
+stays because the volumes carry `Delete=false`). Final cleanup after about a week without surprises: delete the directory and,
+only with explicit OK, the PVC/volume `arr-stack-jackett-config`. Rollback: rename the directory back and re-create the Torznab entries.
 
 ## Byparr (second Cloudflare solver) {#byparr}
 

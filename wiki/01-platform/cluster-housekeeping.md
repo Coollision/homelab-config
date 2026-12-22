@@ -9,7 +9,7 @@ Five small controllers that keep the cluster tidy or make it cheaper to run idle
 `system/kube-system/keel` runs a community fork image (`fardjad/keel:latest`, not the
 official image — no in-repo explanation why, worth confirming next time it's touched)
 behind basic auth. It's the mechanism behind any chart using a `latest`/floating image
-tag with a `keel:` policy block (e.g. Jackett, Tautulli in the media stack — see
+tag with a `keel:` policy block (e.g. Tautulli in the media stack — see
 [Media stack](../03-media-stack/overview.md)) — those get force-updated on a schedule
 rather than waiting for a Renovate PR.
 
