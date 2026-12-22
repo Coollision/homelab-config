@@ -1,0 +1,10 @@
+apiVersion: v2
+name: arr-test-sonarr
+description: Scratch test chart (throwaway Sonarr for Configarr tests), see tests/README.md
+type: application
+version: 0.1.0
+appVersion: "1.0.0"
+dependencies:
+- name: shared-lib
+  version: 0.1.0
+  repository: file://../../../lib/shared-lib

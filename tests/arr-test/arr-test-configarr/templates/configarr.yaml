@@ -1,0 +1,160 @@
+{{- /*
+SCRATCH (tests branch only): Configarr against the throwaway arr-test Sonarr/Radarr, NEVER the production arrs.
+Suspended CronJob on purpose; run by hand:
+  kubectl -n arr-test create job --from=cronjob/arr-test-configarr smoke1 && kubectl -n arr-test logs -f job/smoke1
+The API keys are random throwaway values (in-cluster only, no ingress) matching arr-test-sonarr/-radarr values.
+Delete flags (delete_unmanaged_*) are OFF on purpose in this first version.
+*/ -}}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: arr-test-configarr-env
+  namespace: {{ .Release.Namespace }}
+type: Opaque
+stringData:
+  SONARR_API_KEY: "7a26a7bf02207eb09df8c3e6f9a95fbe"
+  RADARR_API_KEY: "ea12c0367e3abfd429d9ecf3d6986e87"
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: arr-test-configarr
+  namespace: {{ .Release.Namespace }}
+data:
+  config.yml: |
+    trashGuideUrl: https://github.com/TRaSH-Guides/Guides
+    recyclarrConfigUrl: https://github.com/recyclarr/config-templates
+
+    # Own (non-TRaSH) custom formats, defined inline.
+    customFormatDefinitions:
+      - trash_id: scratch-fake-payload-exe
+        trash_scores:
+          default: -10000
+        trash_description: "Scratch: release title ending in .exe"
+        name: "Fake Payload (.exe)"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: Release title .exe
+            implementation: ReleaseTitleSpecification
+            negate: false
+            required: true
+            fields:
+              value: '\.exe$'
+      - trash_id: scratch-size-compact-1080p
+        trash_scores:
+          default: 50
+        trash_description: "Scratch: compact 1080p, 2-8 GB"
+        name: "Size: Compact 1080p"
+        includeCustomFormatWhenRenaming: false
+        specifications:
+          - name: Size 2-8 GB
+            implementation: SizeSpecification
+            negate: false
+            required: true
+            fields:
+              min: 2
+              max: 8
+
+    sonarr:
+      test:
+        base_url: http://arr-test-sonarr-service.{{ .Release.Namespace }}.svc.cluster.local:8989
+        api_key: !env SONARR_API_KEY
+        quality_definition:
+          type: series
+        include:
+          - template: sonarr-quality-definition-series
+          - template: sonarr-v4-quality-profile-web-1080p
+          - template: sonarr-v4-custom-formats-web-1080p
+        quality_profiles:
+          - name: Scratch Own
+            upgrade:
+              allowed: true
+              until_quality: WEB 1080p
+              until_score: 10000
+            min_format_score: 0
+            qualities:
+              - name: WEB 1080p
+                qualities:
+                  - WEBDL-1080p
+                  - WEBRip-1080p
+        custom_formats:
+          - trash_ids:
+              - scratch-fake-payload-exe
+            assign_scores_to:
+              - name: Scratch Own
+                score: -10000
+
+    radarr:
+      test:
+        base_url: http://arr-test-radarr-service.{{ .Release.Namespace }}.svc.cluster.local:7878
+        api_key: !env RADARR_API_KEY
+        quality_definition:
+          type: movie
+        include:
+          - template: radarr-quality-definition-movie
+          - template: radarr-quality-profile-hd-bluray-web
+          - template: radarr-custom-formats-hd-bluray-web
+        quality_profiles:
+          - name: Scratch Own
+            upgrade:
+              allowed: true
+              until_quality: WEB 1080p
+              until_score: 10000
+            min_format_score: 0
+            qualities:
+              - name: WEB 1080p
+                qualities:
+                  - WEBDL-1080p
+                  - WEBRip-1080p
+        custom_formats:
+          - trash_ids:
+              - scratch-size-compact-1080p
+            assign_scores_to:
+              - name: Scratch Own
+                score: 50
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: arr-test-configarr
+  namespace: {{ .Release.Namespace }}
+spec:
+  suspend: true
+  schedule: "0 0 31 2 *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      template:
+        spec:
+          restartPolicy: Never
+          containers:
+            - name: configarr
+              image: ghcr.io/raydak-labs/configarr:1.43.0
+              tty: true
+              envFrom:
+                - secretRef:
+                    name: arr-test-configarr-env
+              env:
+                - name: LOG_LEVEL
+                  value: debug
+              resources:
+                requests:
+                  cpu: 50m
+                  memory: 128Mi
+                limits:
+                  memory: 1Gi
+              volumeMounts:
+                - name: repos
+                  mountPath: /app/repos
+                - name: config
+                  mountPath: /app/config/config.yml
+                  subPath: config.yml
+          volumes:
+            - name: repos
+              emptyDir: {}
+            - name: config
+              configMap:
+                name: arr-test-configarr

@@ -1,0 +1,49 @@
+# SCRATCH (tests branch only): throwaway Radarr so Configarr can be tested without touching the production arr-stack.
+# SQLite on emptyDir (state is lost on every pod restart), no ingress, Service only, reachable in-cluster as
+# http://arr-test-radarr-service.arr-test.svc.cluster.local:7878
+# The API key below is a random throwaway, in-cluster only (no ingress), NOT a real secret; the same value sits in
+# the arr-test-configarr Secret. Image tag mirrors workload/arr-stack/radarr on purpose (version-compat test).
+fullnameOverride: arr-test-radarr
+
+deployment:
+  image:
+    repository: linuxserver/radarr
+    tag: 7.0.3
+  ports:
+    web: 7878
+
+profile: linuxserver
+
+config:
+  RADARR__AUTH__APIKEY: "ea12c0367e3abfd429d9ecf3d6986e87"
+
+probes:
+  readiness:
+    httpGet:
+      path: /ping
+      port: web
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  liveness:
+    httpGet:
+      path: /ping
+      port: web
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 400Mi
+  limits:
+    cpu: 700m
+    memory: 896Mi
+
+storage:
+  - type: emptyDir
+    mountPath: /config
+    nameSuffix: config

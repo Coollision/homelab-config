@@ -1,0 +1,49 @@
+# SCRATCH (tests branch only): throwaway Sonarr so Configarr can be tested without touching the production arr-stack.
+# SQLite on emptyDir (state is lost on every pod restart), no ingress, Service only, reachable in-cluster as
+# http://arr-test-sonarr-service.arr-test.svc.cluster.local:8989
+# The API key below is a random throwaway, in-cluster only (no ingress), NOT a real secret; the same value sits in
+# the arr-test-configarr Secret. Image tag mirrors workload/arr-stack/sonarr on purpose (version-compat test).
+fullnameOverride: arr-test-sonarr
+
+deployment:
+  image:
+    repository: linuxserver/sonarr
+    tag: 4.0.20
+  ports:
+    web: 8989
+
+profile: linuxserver
+
+config:
+  SONARR__AUTH__APIKEY: "7a26a7bf02207eb09df8c3e6f9a95fbe"
+
+probes:
+  readiness:
+    httpGet:
+      path: /ping
+      port: web
+    initialDelaySeconds: 20
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+  liveness:
+    httpGet:
+      path: /ping
+      port: web
+    initialDelaySeconds: 60
+    periodSeconds: 10
+    timeoutSeconds: 5
+    failureThreshold: 6
+
+resources:
+  requests:
+    cpu: 50m
+    memory: 400Mi
+  limits:
+    cpu: 700m
+    memory: 896Mi
+
+storage:
+  - type: emptyDir
+    mountPath: /config
+    nameSuffix: config
