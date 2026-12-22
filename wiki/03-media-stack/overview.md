@@ -21,7 +21,7 @@ User ──▶ Jellyseerr (request UI)
         Radarr (movies) / Sonarr (TV)
               │  queries indexers synced from Prowlarr
               ▼
-        Prowlarr (indexer manager) ──▶ FlareSolverr / Byparr (Cloudflare bypass,
+        Prowlarr (indexer manager) ──▶ Byparr (Cloudflare bypass,
               │                          only for indexers tagged for a solver)
               ▼
         download client (NOT part of this stack — lives outside it;
@@ -56,7 +56,8 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **Prowlarr** | Indexer aggregator, syncs into Radarr/Sonarr | config PVC only | Postgres via `arr-lib` XML rewrite |
 | **Bazarr** | Subtitle fetcher | config PVC + shared video/series NFS (read) | native Postgres |
 | ~~Jackett~~ | Retired 2026-12-22 (dir `disabled-jackett`, config PVC kept for now); its indexers run natively in Prowlarr | — | — |
-| **FlareSolverr** | Cloudflare-challenge solver for indexers | — | — |
+| ~~**FlareSolverr**~~ | Retired 2026-12-22, replaced by Byparr (dir kept as `disabled-flaresolverr`) | — | — |
+| **Byparr** | Cloudflare solver for indexers (Firefox based, FlareSolverr API) | — | — |
 | **Tautulli** | Media-server usage stats | config PVC | — |
 | **Lidarr** | Music (artist albums) library manager | config PVC + shared downloads/music NFS | Postgres via `arr-lib` XML rewrite |
 | **slskd** | Soulseek client (music inbox) | config PVC + downloads subPaths | — |
@@ -194,38 +195,25 @@ renamed `workload/arr-stack/disabled-jackett` (excluded from discovery; ArgoCD r
 stays because the volumes carry `Delete=false`). Final cleanup after about a week without surprises: delete the directory and,
 only with explicit OK, the PVC/volume `arr-stack-jackett-config`. Rollback: rename the directory back and re-create the Torznab entries.
 
-## Byparr (second Cloudflare solver) {#byparr}
+## Byparr (Cloudflare solver) {#byparr}
 
 `workload/arr-stack/byparr`: speaks the FlareSolverr API (`POST /v1`, port 8191), in-cluster Service only (no ingress,
-no homepage entry). It runs **next to** FlareSolverr, not instead of it: in Prowlarr each solver is its own
-*FlareSolverr*-type indexer proxy (`http://flaresolverr-service:8191` and `http://byparr-service:8191`), and a tag on the
-proxy plus the same tag on an indexer picks which solver that indexer uses. That setting lives only in Prowlarr's database.
+no homepage entry). It replaced FlareSolverr on 2026-12-22 (`workload/arr-stack/disabled-flaresolverr` keeps the old config;
+delete it after a few weeks). In Prowlarr it is a *FlareSolverr*-type indexer proxy (`http://byparr-service:8191`, tag `byparr`);
+an indexer uses it when it carries the same tag. That setting lives only in Prowlarr's database.
 
 - The port only opens after Byparr's start-up GeoIP download, so first start takes a moment (a TCP probe doubles as
   readiness; `/health` runs a real browser solve and is too heavy for a probe).
 - Image tags have no `v` prefix. The image runs as uid 1000 itself and ignores PUID/PGID.
-- Memory starts at 512Mi request / 1Gi limit with a 512Mi in-memory `/dev/shm` that counts against the limit.
-
-## Configarr (config as code for Sonarr/Radarr) {#configarr}
-
-`workload/arr-stack/configarr` is a CronJob that syncs our own custom formats and the profile `download until 2160p - original lang`
-from `config.yml` to the cluster Sonarr/Radarr and, **formats only**, to the NAS Sonarr/Radarr (same versions, reachable from the
-cluster). It ships **suspended with `DRY_RUN=true`**. Tested first in a scratch namespace on the `tests` branch (Radarr 7.0.3 and
-Sonarr 4.0.20 both work, runs are idempotent, ~15-20 s, ~144 MB).
-
-- Run by hand: `kubectl -n arr-stack create job --from=cronjob/configarr dry1`, then `kubectl -n arr-stack logs job/dry1`. The diff
-  report lists per instance what would change; the expected result for the cluster is "up to date - no changes". Delete the job after.
-- Keys come from Vault `kv/workload/arr-stack/<radarr|sonarr>~api-key` (NAS arrs share them). The NAS URLs live in Vault
-  `kv/workload/arr-stack/configarr` (`nas-radarr-url`, `nas-sonarr-url`), never in git. A ~60 s proxy timeout sits in front of the NAS.
-- Rules: no TRaSH includes and no `quality_definition` include (they rewrote quality sizes to no cap and added ~34 unused formats);
-  `delete_unmanaged_*` stays **off** (it deleted formats we had not assigned, and the profile delete aborts on in-use profiles);
-  same-name formats are adopted in place by name (ids stable), so do not add a name that already exists elsewhere; keep
-  `STOP_ON_ERROR=true`, `tty: false`, `GIT_TERMINAL_PROMPT=0` (a wrong key exits 0 otherwise; without GitHub a TTY hangs on a credential prompt).
-- The owned profile has its min/cutoff/upgrade settings, managed scores and quality order reset on every run. A quality disabled by hand
-  on it is not re-enabled.
-- NAS: it has its own formats/scores (different names such as `x265 HEVC`, Remux -50) and profiles. The NAS entries therefore only
-  create the missing formats (unscored, harmless); owning NAS profiles needs a separate design.
-- Go live in two commits: set `DRY_RUN` to `"false"` and run one job by hand and check the diff, then `suspend: false` (weekly, Sunday 04:00).
+- Memory: 768Mi request / 2Gi limit, 1 CPU, 256Mi in-memory `/dev/shm` (counts against the limit). The first 1Gi/500m values OOM-killed
+  it twice under load and once left it wedged while the TCP probe stayed green, so liveness is now `GET /` (cheap 301; `/health` runs a real solve).
+- Measured 2026-12-22 against FlareSolverr (v3.5.2, 1Gi/500m): Byparr solves ~2-3x faster (nowsecure 10-12 s vs 26-32 s, cloudflare.com 18 s
+  vs 41-43 s) and solved `kickasstorrents.to` (39 s) where FlareSolverr timed out at 65 s. A burst of 4 parallel solves fails on both (408/500 after
+  ~90 s); Byparr then recovers by itself within ~2 minutes (peak 1.5Gi), 2 parallel solves are fine. Keep parallel solves at about 2 per solver.
+- Indexer test with Byparr (2026-12-22, one search at a time, 3-12 s): `kickasstorrents.to` (413 of 589 results not found by the
+  baseline TPB/Knaben/LimeTorrents/YTS, best seeders) and `1337x` are the worthwhile Cloudflare-tagged ones; `kickasstorrents.ws` (no solver,
+  movies/music) and `Nyaa.si` (anime) also add unique releases. EZTV, ExtraTorrent.st, Torrent Downloads, SubsPlease, Magnet Cat (HTTP 429)
+  and TorrentsCSV are not worth enabling. They stay disabled until enabled deliberately; the four Cloudflare-tagged ones are retagged to `byparr`.
 
 ## Cleanuparr (download queue cleanup) {#cleanuparr}
 
