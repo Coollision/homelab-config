@@ -26,10 +26,10 @@ storage:
 
 resources:
   requests:
-    cpu: 10m
+    cpu: 100m
     memory: 160Mi
   limits:
-    cpu: 200m
+    cpu: 500m
     memory: 224Mi
 
 # The coordinator is a PoE adapter over TCP now, so the pod can run anywhere. Soft preference for the mini nodes:
