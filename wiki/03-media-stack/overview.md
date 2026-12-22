@@ -215,6 +215,42 @@ an indexer uses it when it carries the same tag. That setting lives only in Prow
   movies/music) and `Nyaa.si` (anime) also add unique releases. EZTV, ExtraTorrent.st, Torrent Downloads, SubsPlease, Magnet Cat (HTTP 429)
   and TorrentsCSV are not worth enabling. They stay disabled until enabled deliberately; the four Cloudflare-tagged ones are retagged to `byparr`.
 
+## NAS arrs fed by the cluster Prowlarr {#nas-prowlarr}
+
+The NAS Sonarr/Radarr (other site) get their indexers from the **cluster** Prowlarr: applications `Sonarr NAS` / `Radarr NAS`
+(`fullSync`, tag `nas-<owner>`, tag id 3) sync only the indexers carrying that tag (The Pirate Bay, Knaben, YTS, LimeTorrents).
+The NAS Prowlarr's own applications are set to `disabled` (container still running, to be stopped after an explicit go).
+Synced entries are named `<indexer> (Prowlarr)`; two Prowlarrs must never both sync into one arr (name clash, flapping).
+
+- Rollback: set the cluster apps to `disabled`, set the NAS Prowlarr apps back to `fullSync`, delete the cluster-synced entries
+  first so names don't clash; the NAS Prowlarr config backup is the last resort.
+- Not done: Download Station as download client in the cluster Prowlarr (needs a DSM account in Vault), removal of the NAS Prowlarr and
+  FlareSolverr containers (and `links:` in his compose file), cleanup of old disabled `(Prowlarr)` entries on the NAS arrs.
+- The Synology reverse proxy in front of the NAS arrs has a 60 s timeout. Cluster-to-NAS API calls take 0.04-2.6 s and NAS-originated calls
+  (Prowlarr, Download Station, Bazarr) bypass the proxy, so it only matters for a slow interactive search in a browser. A 504 there means a slow
+  indexer: disable it for interactive search or lower its timeout, do not raise the proxy.
+
+## Configarr (config as code for Sonarr/Radarr) {#configarr}
+
+`workload/arr-stack/configarr` is a CronJob that syncs our own custom formats and the profile `download until 2160p - original lang`
+from `config.yml` to the cluster Sonarr/Radarr and, **formats only**, to the NAS Sonarr/Radarr (same versions, reachable from the
+cluster). It ships **suspended with `DRY_RUN=true`**. Tested first in a scratch namespace on the `tests` branch (Radarr 7.0.3 and
+Sonarr 4.0.20 both work, runs are idempotent, ~15-20 s, ~144 MB).
+
+- Run by hand: `kubectl -n arr-stack create job --from=cronjob/configarr dry1`, then `kubectl -n arr-stack logs job/dry1`. The diff
+  report lists per instance what would change; the expected result for the cluster is "up to date - no changes". Delete the job after.
+- Keys come from Vault `kv/workload/arr-stack/<radarr|sonarr>~api-key` (NAS arrs share them). The NAS URLs live in Vault
+  `kv/workload/arr-stack/configarr` (`nas-radarr-url`, `nas-sonarr-url`), never in git. A ~60 s proxy timeout sits in front of the NAS.
+- Rules: no TRaSH includes and no `quality_definition` include (they rewrote quality sizes to no cap and added ~34 unused formats);
+  `delete_unmanaged_*` stays **off** (it deleted formats we had not assigned, and the profile delete aborts on in-use profiles);
+  same-name formats are adopted in place by name (ids stable), so do not add a name that already exists elsewhere; keep
+  `STOP_ON_ERROR=true`, `tty: false`, `GIT_TERMINAL_PROMPT=0` (a wrong key exits 0 otherwise; without GitHub a TTY hangs on a credential prompt).
+- The owned profile has its min/cutoff/upgrade settings, managed scores and quality order reset on every run. A quality disabled by hand
+  on it is not re-enabled.
+- NAS: it has its own formats/scores (different names such as `x265 HEVC`, Remux -50) and profiles. The NAS entries therefore only
+  create the missing formats (unscored, harmless); owning NAS profiles needs a separate design.
+- Go live in two commits: set `DRY_RUN` to `"false"` and run one job by hand and check the diff, then `suspend: false` (weekly, Sunday 04:00).
+
 ## Cleanuparr (download queue cleanup) {#cleanuparr}
 
 `workload/arr-stack/cleanuparr`, internal ingress only (`cleanuparr.<domain>`), 1Gi Longhorn config volume, port 11011.
