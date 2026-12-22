@@ -1,0 +1,49 @@
+# Runs next to flaresolverr as a second FlareSolverr-type proxy for Prowlarr (same API: POST /v1 on 8191).
+deployment:
+  image:
+    repository: ghcr.io/thephaseless/byparr
+    # GHCR tags have no "v" prefix (release v3.1.1 = image 3.1.1).
+    tag: 3.1.1
+  ports:
+    web: 8191
+config:
+  TZ: Europe/Brussels
+  # Image runs as uid 1000 itself and ignores PUID/PGID; not set on purpose.
+  # Byparr downloads a GeoIP DB at start and keeps the port closed until done; pinning avoids the lookup-derived guess.
+  BROWSER_TIMEZONE: Europe/Brussels
+
+resources:
+  # Measured 2026-12-22 (2Gi after a retest peaked at 1534Mi of 1536Mi under 4 parallel solves, no OOM but no headroom): idle 120-135Mi, but a burst of 4 parallel solves (and cloudflare.com alone) hit 1Gi: OOMKilled twice,
+  # and once the pod stayed wedged at the limit. 500m CPU also made even plain pages take 12s+. So more headroom than flaresolverr,
+  # which only survives bursts because it recovers by itself. Retest, then tune; /dev/shm below counts against the limit.
+  requests:
+    cpu: 50m
+    memory: 768Mi
+  limits:
+    cpu: 1000m
+    memory: 2Gi
+
+podSecurityContext:
+  fsGroup: 1000
+storage:
+  # Default pod /dev/shm is 64Mi; the upstream compose gives the browser 1Gb. Counts against the memory limit.
+  - type: emptyDir
+    mountPath: /dev/shm
+    nameSuffix: shm
+    medium: Memory
+    sizeLimit: 256Mi
+probes:
+  # Port only opens after the start-up GeoIP download, so tcpSocket doubles as readiness. /health runs a real browser solve: too heavy for a probe.
+  # Liveness uses GET / (cheap 301, no browser): a TCP check stayed green while the pod was wedged at its memory limit and never recovered.
+  liveness:
+    httpGet:
+      path: /
+      port: web
+    initialDelaySeconds: 30
+    periodSeconds: 20
+    timeoutSeconds: 5
+    failureThreshold: 3
+  readiness:
+    tcpSocket:
+      port: web
+    periodSeconds: 10

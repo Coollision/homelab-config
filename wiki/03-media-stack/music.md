@@ -267,7 +267,7 @@ helper), config on a Longhorn volume, internal ingress only.
     test fails with "Shared folder does not exist"), remove completed off (the NAS keeps seeding), remove failed on.
     Remote path mapping: the NAS Downloads share to `/data/downloads`, exactly like Radarr.
   - Prowlarr application `Lidarr` (full sync, audio categories 3000-3050), which syncs the indexers into Lidarr: today
-    **Knaben and The Pirate Bay**. Enabled in Prowlarr but not synced: `jackett-idope` (no music search), `BT.etree`
+    **Knaben and The Pirate Bay**. Enabled in Prowlarr but not synced: `BT.etree`
     and `Torrent Downloads` (failing since Oct and Aug 2026): both disabled in Prowlarr on 2026-11-20.
   - Verified end to end without downloading anything: the metadata server answers, and a temporary unmonitored artist
     returned 25 releases for one album from the two indexers (mostly FLAC), after which it was deleted again.

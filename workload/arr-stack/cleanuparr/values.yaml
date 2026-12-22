@@ -1,0 +1,51 @@
+fullnameOverride: cleanuparr
+
+# Download-queue janitor for the arrs: removes stalled, failed, slow and metadata-stuck items from
+# qBittorrent/SABnzbd through Sonarr/Radarr/Lidarr and triggers a re-search. Queue cleaning only for now:
+# the Malware Blocker, Download Cleaner (seeding/hardlinks) and Unlinked/Orphan handling stay OFF,
+# so it never touches files on the media volumes. All settings (arr + client URLs, API keys, rules) live in
+# its own config volume, set through the UI: see wiki/03-media-stack/overview.md#cleanuparr.
+# StatefulSet: /config (SQLite DB) is RWO.
+statefulset:
+  image:
+    repository: ghcr.io/cleanuparr/cleanuparr
+    tag: 2.11.3
+  ports:
+    web: 11011
+
+# Image takes PUID/PGID (and starts as root to drop privileges), so NO securityContext, same as the linuxserver apps.
+profile: linuxserver
+config:
+  UMASK: "002"
+  PORT: "11011"
+
+resources:
+  requests:
+    cpu: 20m
+    memory: 192Mi
+  limits:
+    memory: 512Mi
+
+# Internal only: it holds the API keys of every arr and download client.
+ingress_internal_secure:
+  host: cleanuparr.<secret:kv/data/shared/domains~domain>
+
+homepage:
+  group: Media
+  icon: cleanuparr
+  description: Download queue cleanup
+
+storage:
+  - type: longhorn
+    mountPath: /config
+    size: 1Gi
+    nameSuffix: config
+    volumeName: arr-stack-cleanuparr-config
+
+probes:
+  preset: slow-start
+  port: web
+
+# Only talks to the arrs and the download clients through their in-cluster Services (the qBittorrent/SABnzbd
+# policies already allow ingress from this namespace). Cleanuparr checks for new versions on GitHub, hence
+# no egress restriction here.

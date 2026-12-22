@@ -21,8 +21,8 @@ User ──▶ Jellyseerr (request UI)
         Radarr (movies) / Sonarr (TV)
               │  queries indexers synced from Prowlarr
               ▼
-        Prowlarr (indexer manager) ──▶ Jackett (meta-indexer) ──▶ FlareSolverr
-              │                                                    (Cloudflare bypass)
+        Prowlarr (indexer manager) ──▶ Byparr (Cloudflare bypass,
+              │                          only for indexers tagged for a solver)
               ▼
         download client (NOT part of this stack — lives outside it;
               Radarr/Sonarr only mount the shared downloads volume)
@@ -55,13 +55,15 @@ their own config; the Vault copy is only for Homepage and must be updated by han
 | **Sonarr** | TV library manager | config PVC + shared downloads/series NFS | Postgres via `arr-lib` XML rewrite |
 | **Prowlarr** | Indexer aggregator, syncs into Radarr/Sonarr | config PVC only | Postgres via `arr-lib` XML rewrite |
 | **Bazarr** | Subtitle fetcher | config PVC + shared video/series NFS (read) | native Postgres |
-| **Jackett** | Secondary indexer proxy | config PVC only | — |
-| **FlareSolverr** | Cloudflare-challenge solver for indexers | — | — |
+| ~~Jackett~~ | Retired 2026-12-22 (dir `disabled-jackett`, config PVC kept for now); its indexers run natively in Prowlarr | — | — |
+| ~~**FlareSolverr**~~ | Retired 2026-12-22, replaced by Byparr (dir kept as `disabled-flaresolverr`) | — | — |
+| **Byparr** | Cloudflare solver for indexers (Firefox based, FlareSolverr API) | — | — |
 | **Tautulli** | Media-server usage stats | config PVC | — |
 | **Lidarr** | Music (artist albums) library manager | config PVC + shared downloads/music NFS | Postgres via `arr-lib` XML rewrite |
 | **slskd** | Soulseek client (music inbox) | config PVC + downloads subPaths | — |
 | **music-intake** | Tags and files finished slskd downloads into the music library | job-state PVC + downloads/music NFS | SQLite |
 | **Prefetcharr** | Pre-fetches upcoming episodes based on viewing progress | — (no Service, outbound-only) | — |
+| **Cleanuparr** | Removes stalled/failed/slow downloads from the arr queues and re-searches | config PVC | SQLite |
 | **Spotweb** | Spotnet index (Dutch and Flemish Usenet releases), exposes a Newznab API | none (stateless) | native Postgres (own DB and role) |
 | **spotnet-proxy** | Newznab title normaliser between Prowlarr and Spotweb | none (stateless, script in a ConfigMap) | — |
 
@@ -183,6 +185,111 @@ Sonarr: 2160p 60 / 120, 1080p 30 / 60. Remux, BR-DISK and Raw-HD are untouched. 
 profile's `cutoffFormatScore` is 250 so format-driven upgrades continue until a compact x265 release is reached
 (`minUpgradeFormatScore` stays 1). These settings live only in the app databases, not in git: reapply them after a
 database restore.
+
+## Jackett retired {#jackett}
+
+Jackett was removed on 2026-12-22: its only consumer in Prowlarr (`jackett-idope`) pointed at an indexer that was never
+configured in Jackett and had failed since June 2024, and Radarr's direct `limetorrents` entry (last grab 2024-02) was replaced by
+the native Prowlarr `LimeTorrents` indexer. Prowlarr has native definitions for the same public trackers. The directory is
+renamed `workload/arr-stack/disabled-jackett` (excluded from discovery; ArgoCD removes the app, the Longhorn config volume
+stays because the volumes carry `Delete=false`). Final cleanup after about a week without surprises: delete the directory and,
+only with explicit OK, the PVC/volume `arr-stack-jackett-config`. Rollback: rename the directory back and re-create the Torznab entries.
+
+## Byparr (Cloudflare solver) {#byparr}
+
+`workload/arr-stack/byparr`: speaks the FlareSolverr API (`POST /v1`, port 8191), in-cluster Service only (no ingress,
+no homepage entry). It replaced FlareSolverr on 2026-12-22 (`workload/arr-stack/disabled-flaresolverr` keeps the old config;
+delete it after a few weeks). In Prowlarr it is a *FlareSolverr*-type indexer proxy (`http://byparr-service:8191`, tag `byparr`);
+an indexer uses it when it carries the same tag. That setting lives only in Prowlarr's database.
+
+- The port only opens after Byparr's start-up GeoIP download, so first start takes a moment (a TCP probe doubles as
+  readiness; `/health` runs a real browser solve and is too heavy for a probe).
+- Image tags have no `v` prefix. The image runs as uid 1000 itself and ignores PUID/PGID.
+- Memory: 768Mi request / 2Gi limit, 1 CPU, 256Mi in-memory `/dev/shm` (counts against the limit). The first 1Gi/500m values OOM-killed
+  it twice under load and once left it wedged while the TCP probe stayed green, so liveness is now `GET /` (cheap 301; `/health` runs a real solve).
+- Measured 2026-12-22 against FlareSolverr (v3.5.2, 1Gi/500m): Byparr solves ~2-3x faster (nowsecure 10-12 s vs 26-32 s, cloudflare.com 18 s
+  vs 41-43 s) and solved `kickasstorrents.to` (39 s) where FlareSolverr timed out at 65 s. A burst of 4 parallel solves fails on both (408/500 after
+  ~90 s); Byparr then recovers by itself within ~2 minutes (peak 1.5Gi), 2 parallel solves are fine. Keep parallel solves at about 2 per solver.
+- Indexer test with Byparr (2026-12-22, one search at a time, 3-12 s): `kickasstorrents.to` (413 of 589 results not found by the
+  baseline TPB/Knaben/LimeTorrents/YTS, best seeders) and `1337x` are the worthwhile Cloudflare-tagged ones; `kickasstorrents.ws` (no solver,
+  movies/music) and `Nyaa.si` (anime) also add unique releases. EZTV, ExtraTorrent.st, Torrent Downloads, SubsPlease, Magnet Cat (HTTP 429)
+  and TorrentsCSV are not worth enabling. They stay disabled until enabled deliberately; the four Cloudflare-tagged ones are retagged to `byparr`.
+
+## NAS arrs fed by the cluster Prowlarr {#nas-prowlarr}
+
+The NAS Sonarr/Radarr (other site) get their indexers from the **cluster** Prowlarr: applications `Sonarr NAS` / `Radarr NAS`
+(`fullSync`, tag `nas-<owner>`, tag id 3) sync only the indexers carrying that tag (The Pirate Bay, Knaben, YTS, LimeTorrents).
+The NAS Prowlarr's own applications are set to `disabled` (container still running, to be stopped after an explicit go).
+Synced entries are named `<indexer> (Prowlarr)`; two Prowlarrs must never both sync into one arr (name clash, flapping).
+
+- Rollback: set the cluster apps to `disabled`, set the NAS Prowlarr apps back to `fullSync`, delete the cluster-synced entries
+  first so names don't clash; the NAS Prowlarr config backup is the last resort.
+- Prowlarr has a download client `nas-<owner>-download-station` (login in Vault `kv/workload/arr-stack/nas-download-station`, copied from his Sonarr
+  client). It is only used for manual grabs from the Prowlarr UI; Prowlarr does not keep tags on download clients, so it is not tagged.
+- His Prowlarr and FlareSolverr containers and their images are removed (compose entries commented out; `/volume1/docker/prowlarr/config` kept).
+  Not done: cleanup of the old disabled `(Prowlarr)` entries on the NAS arrs.
+- The Synology reverse proxy in front of the NAS arrs has a 60 s timeout. Cluster-to-NAS API calls take 0.04-2.6 s and NAS-originated calls
+  (Prowlarr, Download Station, Bazarr) bypass the proxy, so it only matters for a slow interactive search in a browser. A 504 there means a slow
+  indexer: disable it for interactive search or lower its timeout, do not raise the proxy.
+
+## Configarr (config as code for Sonarr/Radarr) {#configarr}
+
+`workload/arr-stack/configarr` is a CronJob that syncs our own custom formats and the profile `download until 2160p - original lang`
+from `config.yml` to the cluster Sonarr/Radarr and, **formats only**, to the NAS Sonarr/Radarr (same versions, reachable from the
+cluster). It ships **suspended with `DRY_RUN=true`**. Tested first in a scratch namespace on the `tests` branch (Radarr 7.0.3 and
+Sonarr 4.0.20 both work, runs are idempotent, ~15-20 s, ~144 MB).
+
+- Run by hand: `kubectl -n arr-stack create job --from=cronjob/configarr dry1`, then `kubectl -n arr-stack logs job/dry1`. The diff
+  report lists per instance what would change; the expected result for the cluster is "up to date - no changes". Delete the job after.
+- Keys come from Vault `kv/workload/arr-stack/<radarr|sonarr>~api-key` (NAS arrs share them). The NAS URLs live in Vault
+  `kv/workload/arr-stack/configarr` (`nas-radarr-url`, `nas-sonarr-url`), never in git. A ~60 s proxy timeout sits in front of the NAS.
+- Rules: no TRaSH includes and no `quality_definition` include (they rewrote quality sizes to no cap and added ~34 unused formats);
+  `delete_unmanaged_*` stays **off** (it deleted formats we had not assigned, and the profile delete aborts on in-use profiles);
+  same-name formats are adopted in place by name (ids stable), so do not add a name that already exists elsewhere; keep
+  `STOP_ON_ERROR=true`, `tty: false`, `GIT_TERMINAL_PROMPT=0` (a wrong key exits 0 otherwise; without GitHub a TTY hangs on a credential prompt).
+- The owned profile has its min/cutoff/upgrade settings, managed scores and quality order reset on every run. A quality disabled by hand
+  on it is not re-enabled.
+- NAS (real runs since 2026-12-22, CronJob `configarr-nas` still suspended, run it by hand): `config-nas.yml` names the definitions
+  after his existing formats (`x265 HEVC`, `BR-DISK`, same regexes) so Configarr adopts them in place; only Remux -50 -> -200 changed on his
+  7 profiles, and LQ Groups, YIFY/YTS, Dutch Audio (Sonarr also Language: Not Original) were created **unscored** on purpose: his profiles have
+  `minFormatScore` 0, a negative score would reject those releases outright (YTS is an enabled indexer). Profiles, quality sizes and delete flags
+  are not managed there. Before-state dumps of his formats/profiles were taken before the first real run (rollback = reapply those scores).
+- Go live in two commits: set `DRY_RUN` to `"false"` and run one job by hand and check the diff, then `suspend: false` (weekly, Sunday 04:00).
+
+## Cleanuparr (download queue cleanup) {#cleanuparr}
+
+`workload/arr-stack/cleanuparr`, internal ingress only (`cleanuparr.<domain>`), 1Gi Longhorn config volume, port 11011.
+Scope for now is **queue cleaning only**: it watches the Sonarr/Radarr/Lidarr queues and the two download clients and
+removes stalled, failed, slow and metadata-stuck items (optionally blocklisting the release and triggering a new
+search). It never touches the media files: keep **Malware Blocker**, **Download Cleaner** (seeding / hardlink
+handling) and any unlinked/orphan handling disabled until that is decided deliberately.
+
+Like the arrs, its settings live only in its own config volume (not in git). They were applied once through its API
+(`/api/auth/setup/*`, `/api/configuration/*`, `/api/queue-rules/*`); the UI login is in Vault
+`kv/workload/arr-stack/cleanuparr` (`user`, `password`). Reapply after a config volume loss:
+
+- Arr instances: Sonarr (API version 4), Radarr (6), Lidarr (3) on `http://<app>-service:<port>`, API keys from Vault
+  `kv/workload/arr-stack/<app>~api-key`. Failed-import strikes: 5 per arr.
+- Extra instances "Sonarr NAS" / "Radarr NAS": the separate Sonarr/Radarr on the remote NAS (`http://<nas-sonarr-host>`,
+  `<nas-radarr-host>`, reachable over the site link; its proxy first has to allow the cluster's source address). Same API
+  keys as the cluster pair. Its only download client is Synology Download Station, which Cleanuparr does not support,
+  so for these only arr-side checks can work (stalled/errored torrent cleanup needs a supported client).
+- Download clients: qBittorrent `http://qbittorrent-service:8080` and SABnzbd `http://sabnzbd-service:8080`, credentials
+  from their Vault entries. Their NetworkPolicies already allow ingress from the namespace.
+- Queue cleaner: every 10 minutes. Stall rule for **public** torrents only (6 strikes, reset on progress), errored
+  3 strikes, stuck on metadata 5 strikes, failed import 5 strikes. Private torrents are ignored and never deleted from
+  the client. Strikes expire after 24 h without a hit (`strikeInactivityWindowHours`).
+- Slack: no native provider, so an **Apprise (CLI mode)** provider "Slack" (the CLI ships in the image) posts to the
+  same channel/webhook as the alerts (`kv/system/monitoring/monitoring~slack-webhook-url`, as an Apprise `slack://`
+  URL). Only real actions notify: item removed, download stopped, category changed, force-imported, search triggered.
+  Strike warnings are off on purpose (noise).
+- Off on purpose: Seeker (it would trigger searches in the arrs), Malware Blocker, Download Cleaner, Blacklist sync,
+  slow rule. Enable one by one only after deciding it deliberately.
+- **Auth is off** (`general.auth.disableAuthForLocalAddresses`): Traefik reaches the pod from a private address, so
+  everyone who can reach the internal ingress is admin without logging in. Keep it off any external ingress: the UI
+  shows the arr and download-client credentials. The admin account stays in Vault for when auth is turned back on.
+- Dry run was on until the queues were checked (empty at setup time, so nothing was exercised yet). `general.dryRun`
+  switches it back on.
 
 ## Spotnet proxy (title normaliser) {#spotnet-proxy}
 

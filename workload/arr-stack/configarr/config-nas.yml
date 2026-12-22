@@ -1,0 +1,280 @@
+# NAS arrs (other site): cluster formats and scores, applied by the `configarr-nas` CronJob.
+# Safety: no quality_profiles block (profiles are never created/changed/deleted), no quality_definition, no includes, no delete flags.
+# Definitions for formats that already exist on the NAS carry the NAS names and NAS regexes, so Configarr adopts them in place (no-op).
+# Only change vs before: Remux -50 -> -200 (cluster score); LQ Groups, YIFY/YTS, Dutch Audio and Language: Not Original are created UNSCORED
+# (his profiles have minFormatScore 0, a negative score would reject those releases; YTS is an enabled indexer).
+customFormatDefinitions:
+  - trash_id: own-x265-hevc
+    name: "x265 HEVC"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "x265 HEVC"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\b(x265|h265|HEVC)\\b"
+  - trash_id: own-remux
+    name: "Remux"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Remux"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\bremux\\b"
+  - trash_id: own-br-disk-raw
+    name: "BR-DISK"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "BR-DISK"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\b(BR-?DISK|BluRay-?DISK|Complete.?BluRay|Full.?BluRay)\\b"
+  - trash_id: own-preferred-avoid-yify-yts
+    name: "Preferred Avoid: YIFY/YTS"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Preferred Avoid: YIFY/YTS"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\b(YIFY|YTS)\\b"
+  - trash_id: own-fake-payload-exe
+    name: "Fake Payload (.exe)"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Fake Payload (.exe)"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\.exe\\b"
+  - trash_id: own-lq-groups
+    name: "LQ Groups"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "LQ Groups"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "(?i)\\b(RARBG|GalaxyRG|Telly|MeGusta|EZTV|HODL|SM737|BiTOR)\\b"
+  - trash_id: own-dutch-audio
+    name: "Dutch Audio"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Language Dutch"
+        implementation: LanguageSpecification
+        negate: false
+        required: false
+        fields:
+          value: 7
+          exceptLanguage: false
+      - name: "Title tag Dutch audio"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\b(NL|Dutch|Nederlands)[ ._-]?(gespr|gesproken|audio|dubbed|dub)\\b|\\bNL[ ._-]?GESPR\\b|(?<!sub[ ._-])(?<!subs[ ._-])(?<!subbed[ ._-])\\bDUTCH\\b(?![ ._-]?(subs?|subbed|subtitles?|ondertitel\\w*)\\b)"
+      - name: "Flemish"
+        implementation: LanguageSpecification
+        negate: false
+        required: false
+        fields:
+          value: 19
+          exceptLanguage: false
+      - name: "Flemish tag"
+        implementation: ReleaseTitleSpecification
+        negate: false
+        required: false
+        fields:
+          value: "\\b(FLEMISH|VLAAMS)\\b(?![ ._-]?(subs?|subbed|subtitles?|ondertitel\\w*)\\b)"
+  - trash_id: own-size-compact-2160p
+    name: "Size: Compact 2160p"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Resolution"
+        implementation: ResolutionSpecification
+        negate: false
+        required: true
+        fields:
+          value: 2160
+      - name: "Size"
+        implementation: SizeSpecification
+        negate: false
+        required: true
+        fields:
+          min: 1
+          max: 8
+  - trash_id: own-size-oversized-2160p
+    name: "Size: Oversized 2160p"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Resolution"
+        implementation: ResolutionSpecification
+        negate: false
+        required: true
+        fields:
+          value: 2160
+      - name: "Size"
+        implementation: SizeSpecification
+        negate: false
+        required: true
+        fields:
+          min: 12
+          max: 1000
+  - trash_id: own-size-compact-1080p
+    name: "Size: Compact 1080p"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Resolution"
+        implementation: ResolutionSpecification
+        negate: false
+        required: true
+        fields:
+          value: 1080
+      - name: "Size"
+        implementation: SizeSpecification
+        negate: false
+        required: true
+        fields:
+          min: 1
+          max: 3.5
+  - trash_id: own-size-oversized-1080p
+    name: "Size: Oversized 1080p"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Resolution"
+        implementation: ResolutionSpecification
+        negate: false
+        required: true
+        fields:
+          value: 1080
+      - name: "Size"
+        implementation: SizeSpecification
+        negate: false
+        required: true
+        fields:
+          min: 7
+          max: 1000
+  - trash_id: own-language-not-original
+    name: "Language: Not Original"
+    trash_scores: {default: 0}
+    includeCustomFormatWhenRenaming: false
+    specifications:
+      - name: "Not Original Language"
+        implementation: LanguageSpecification
+        negate: true
+        required: false
+        fields:
+          value: -2
+          exceptLanguage: false
+
+radarr:
+  nas:
+    base_url: !env NAS_RADARR_URL
+    api_key: !env RADARR_API_KEY
+    custom_formats:
+      - trash_ids: [own-br-disk-raw]  # BR-DISK  # keep his stricter -10000 (a block either way)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "download until 2160p", score: -10000}
+      - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "download until 2160p", score: -10000}
+      - trash_ids: [own-lq-groups]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-preferred-avoid-yify-yts]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-remux]  # Remux
+        assign_scores_to:
+          - {name: "Any", score: -200}
+          - {name: "SD", score: -200}
+          - {name: "HD-720p", score: -200}
+          - {name: "HD-1080p", score: -200}
+          - {name: "Ultra-HD", score: -200}
+          - {name: "HD - 720p/1080p", score: -200}
+          - {name: "download until 2160p", score: -200}
+      - trash_ids: [own-x265-hevc]  # x265 HEVC  # keep his current x265 scores (no HEVC push onto 720p/1080p profiles)
+        assign_scores_to:
+          - {name: "Any", score: 50}
+          - {name: "Ultra-HD", score: 50}
+          - {name: "download until 2160p", score: 150}
+      - trash_ids: [own-dutch-audio]  # Dutch Audio: created unscored (cluster scores it only on a Dutch profile the NAS does not have)
+      - trash_ids: [own-size-compact-1080p]  # Size: Compact 1080p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: 100}
+      - trash_ids: [own-size-compact-2160p]  # Size: Compact 2160p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: 100}
+      - trash_ids: [own-size-oversized-1080p]  # Size: Oversized 1080p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: -100}
+      - trash_ids: [own-size-oversized-2160p]  # Size: Oversized 2160p (already identical on the NAS)
+        assign_scores_to:
+          - {name: "download until 2160p", score: -100}
+
+sonarr:
+  nas:
+    base_url: !env NAS_SONARR_URL
+    api_key: !env SONARR_API_KEY
+    custom_formats:
+      - trash_ids: [own-br-disk-raw]  # BR-DISK  # keep his stricter -10000 (a block either way)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "basic quality", score: -10000}
+      - trash_ids: [own-fake-payload-exe]  # Fake Payload (.exe)
+        assign_scores_to:
+          - {name: "Any", score: -10000}
+          - {name: "SD", score: -10000}
+          - {name: "HD-720p", score: -10000}
+          - {name: "HD-1080p", score: -10000}
+          - {name: "Ultra-HD", score: -10000}
+          - {name: "HD - 720p/1080p", score: -10000}
+          - {name: "basic quality", score: -10000}
+      - trash_ids: [own-lq-groups]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-preferred-avoid-yify-yts]  # created unscored on purpose: his profiles have minFormatScore 0, a negative score would reject these releases outright (YTS is an enabled indexer)
+      - trash_ids: [own-remux]  # Remux
+        assign_scores_to:
+          - {name: "Any", score: -200}
+          - {name: "SD", score: -200}
+          - {name: "HD-720p", score: -200}
+          - {name: "HD-1080p", score: -200}
+          - {name: "Ultra-HD", score: -200}
+          - {name: "HD - 720p/1080p", score: -200}
+          - {name: "basic quality", score: -200}
+      - trash_ids: [own-x265-hevc]  # x265 HEVC  # keep his current x265 scores (no HEVC push onto 720p/1080p profiles)
+        assign_scores_to:
+          - {name: "Ultra-HD", score: 50}
+      - trash_ids: [own-dutch-audio]  # Dutch Audio: created unscored (cluster scores it only on a Dutch profile the NAS does not have)
+      - trash_ids: [own-language-not-original]  # Language: Not Original (unscored, as on the cluster)
