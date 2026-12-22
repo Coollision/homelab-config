@@ -224,7 +224,9 @@ Synced entries are named `<indexer> (Prowlarr)`; two Prowlarrs must never both s
 
 - Rollback: set the cluster apps to `disabled`, set the NAS Prowlarr apps back to `fullSync`, delete the cluster-synced entries
   first so names don't clash; the NAS Prowlarr config backup is the last resort.
-- Not done: Download Station as download client in the cluster Prowlarr (needs a DSM account in Vault), removal of the NAS Prowlarr and
+- Prowlarr has a download client `Dad NAS Download Station` (login in Vault `kv/workload/arr-stack/nas-download-station`, copied from his Sonarr
+  client). It is only used for manual grabs from the Prowlarr UI; Prowlarr does not keep tags on download clients, so it is not tagged.
+- Not done: removal of the NAS Prowlarr and
   FlareSolverr containers (and `links:` in his compose file), cleanup of old disabled `(Prowlarr)` entries on the NAS arrs.
 - The Synology reverse proxy in front of the NAS arrs has a 60 s timeout. Cluster-to-NAS API calls take 0.04-2.6 s and NAS-originated calls
   (Prowlarr, Download Station, Bazarr) bypass the proxy, so it only matters for a slow interactive search in a browser. A 504 there means a slow
