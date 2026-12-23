@@ -12,7 +12,9 @@ gh --version
 vault version
 websocat --version
 uv --version
-ha-mcp --help >/dev/null
+# ha-mcp exits without HA credentials even for --help, so check that the installed package imports.
+command -v ha-mcp >/dev/null
+/opt/uv/tools/ha-mcp/bin/python -c 'import ha_mcp'
 ansible --version
 ansible-galaxy collection list | grep -q community.general
 yamllint --version
