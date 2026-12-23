@@ -41,6 +41,26 @@ data:
     if [ -r /etc/claude/ssh/id_ed25519 ]; then
       install -m 600 /etc/claude/ssh/id_ed25519 "$HOME/.ssh/id_ed25519"
     fi
+    # The runner clones the session's repos BEFORE session-wrapper.sh loads GH_TOKEN, so private repos failed to
+    # clone. Load the same token here, for git only. If anything fails, start as before (public repos still work).
+    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null || true)"
+    vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" \
+          -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" </dev/null 2>/dev/null | jq -r '.auth.client_token // empty' || true)"
+    if [ -n "$vt" ]; then
+      tok="$(curl -fsS --max-time 8 -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/env" </dev/null 2>/dev/null | jq -r '.data.data.GH_TOKEN // empty' || true)"
+      curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" </dev/null >/dev/null 2>&1 || true
+      if [ -n "$tok" ]; then
+        export GH_TOKEN="$tok" GIT_CONFIG_COUNT=1 \
+          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/usr/local/bin/gh auth git-credential'
+      else
+        echo "runner-start: no GH_TOKEN in Vault; private repos will not clone" >&2
+      fi
+      unset tok
+    else
+      echo "runner-start: Vault login failed; private repos will not clone" >&2
+    fi
+    unset jwt vt
     exec claude self-hosted-runner \
       --environment-secret-file /etc/claude/work-order/environment-secret \
       --base-dir /workspace --capacity 1 --health-host 127.0.0.1 \

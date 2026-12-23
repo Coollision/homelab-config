@@ -17,10 +17,7 @@ data:
 
     # Idle sessions release their pod after 30 minutes (the session resumes on the next message in a fresh pod with the
     # conversation but not the disk); a session is released at 7.5 hours, before the 8 hour Job deadline kills it.
-    # --use-anthropic-git-proxy: the initial clone runs before the session wrapper (so before GH_TOKEN is loaded) and
-    # failed for private repos. Anthropic serves git with the session creator's connected GitHub account instead.
-    # Needs --capacity 1 (set in runner-start.sh). Branch pushes only: tag pushes and branch deletes fail.
-    extra="--release-idle-session-min 30 --kill-session-after-min 450 --use-anthropic-git-proxy"
+    extra="--release-idle-session-min 30 --kill-session-after-min 450"
     if [ -n "$session" ]; then
       # Gate: only allowlisted accounts get a pod. Never log the address.
       email="${CLAUDE_RUNNER_ACCOUNT_EMAIL:-}"; ok=0
