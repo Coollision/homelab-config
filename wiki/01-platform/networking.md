@@ -65,6 +65,8 @@ Two separate Traefik instances exist on purpose:
   internal-only by default. This second Traefik also carries the Sablier plugin, so
   externally-exposed scale-to-zero apps (e.g. BabyBuddy) still wake correctly through this
   extra hop.
+  Renovate updates these apps daily and everything else weekly: a newly exposed app has to be
+  added to the internet-facing rule in `renovate.json`.
 
 ### Technitium DNS — `system/dns/technitium`
 A clustered, ad-blocking, authoritative DNS server (primary + secondary in-cluster, plus
