@@ -1,0 +1,50 @@
+name: Claude session image
+
+on:
+  push:
+    branches: [master]
+    paths: ["images/claude-session/**", "ansible/requirements.yml", ".github/workflows/claude-session-image.yml"]
+  pull_request:
+    paths: ["images/claude-session/**", "ansible/requirements.yml", ".github/workflows/claude-session-image.yml"]
+  schedule:
+    - cron: "17 3 * * 1" # weekly rebuild for base OS patches
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  packages: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    env:
+      IMAGE: ghcr.io/coollision/claude-session
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - name: Build
+        uses: docker/build-push-action@v7
+        with:
+          context: .
+          file: images/claude-session/Dockerfile
+          pull: true
+          # The weekly run must not reuse cached apt layers, or it would not pick up patches.
+          no-cache: ${{ github.event_name == 'schedule' }}
+          load: true
+          tags: ${{ env.IMAGE }}:candidate
+      - name: Smoke test
+        run: docker run --rm -e HOME=/tmp -v "$PWD/images/claude-session/smoke-test.sh:/smoke-test.sh:ro" "$IMAGE:candidate" bash /smoke-test.sh
+      - name: Log in to ghcr.io
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        uses: docker/login-action@v4
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - name: Publish
+        if: github.event_name != 'pull_request' && github.ref == 'refs/heads/master'
+        run: |
+          for tag in latest "sha-${GITHUB_SHA::8}"; do
+            docker tag "$IMAGE:candidate" "$IMAGE:$tag"
+            docker push "$IMAGE:$tag"
+          done
