@@ -1,0 +1,75 @@
+# The browser for internal sites. Same settings as app.yaml (the reasons are there); only the name and the network policy
+# differ. Keep the two in step.
+apiVersion: v1
+kind: Service
+metadata:
+  name: playwright-mcp-intern
+  namespace: claude
+  labels: {app.kubernetes.io/name: playwright-mcp-intern}
+spec:
+  selector: {app.kubernetes.io/name: playwright-mcp-intern}
+  ports: [{name: mcp, port: 8931, targetPort: mcp}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: playwright-mcp-intern
+  namespace: claude
+  labels: {app.kubernetes.io/name: playwright-mcp-intern}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: playwright-mcp-intern}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: playwright-mcp-intern}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      priorityClassName: homelab-low
+      nodeSelector: {kubernetes.io/arch: amd64}
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                labelSelector: {matchLabels: {k8s-app: kube-dns}}
+                topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: playwright-mcp-intern
+          image: mcr.microsoft.com/playwright/mcp:v0.0.88
+          args:
+            - --host=0.0.0.0
+            - --port=8931
+            - --allowed-hosts=playwright-mcp-intern.claude.svc.cluster.local:8931
+            - --isolated
+            - --no-webmcp
+            - --idle-timeout=900000
+            - --output-dir=/tmp/output
+            - --output-max-size=104857600
+          ports: [{name: mcp, containerPort: 8931}]
+          startupProbe: {tcpSocket: {port: mcp}, periodSeconds: 3, failureThreshold: 40}
+          readinessProbe: {tcpSocket: {port: mcp}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: mcp}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 4}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 384Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: home, mountPath: /home/node}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - {name: home, emptyDir: {sizeLimit: 512Mi}}
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}

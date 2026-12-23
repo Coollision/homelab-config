@@ -1,0 +1,26 @@
+# The Home Assistant config volume is also a Claude workspace (CLAUDE.md, .claude/skills, docs, packages). Sessions get
+# the WHOLE volume read-write at /ha-config, secrets.yaml and .storage included (deliberate: sessions are admin-level).
+# Same Longhorn volume as the homeassistant pod, second PV/PVC. Files are root-owned, see README for write access.
+apiVersion: v1
+kind: PersistentVolume
+metadata: {name: claude-ha-config}
+spec:
+  capacity: {storage: 2Gi}
+  accessModes: [ReadWriteMany]
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: longhorn-static
+  claimRef: {name: ha-config, namespace: claude-runners}
+  csi:
+    driver: driver.longhorn.io
+    fsType: ext4
+    volumeHandle: homeassistant
+    volumeAttributes: {numberOfReplicas: "3", staleReplicaTimeout: "30"}
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata: {name: ha-config, namespace: claude-runners}
+spec:
+  accessModes: [ReadWriteMany]
+  storageClassName: longhorn-static
+  volumeName: claude-ha-config
+  resources: {requests: {storage: 2Gi}}

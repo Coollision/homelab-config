@@ -1,0 +1,27 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: claude-runners
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: claude-session}
+value: -100
+preemptionPolicy: Never
+description: Claude session pods give way to everything else.
+---
+# Backstop for the session pods. The real limit is MAX_RUNNERS (10) in the spawn hook; keep this above MAX_RUNNERS times
+# the pod's requests and limits (the quota counts what is requested, not what is used).
+apiVersion: v1
+kind: ResourceQuota
+metadata:
+  name: claude-sessions
+  namespace: claude-runners
+spec:
+  hard:
+    pods: "12"
+    requests.cpu: "6"
+    requests.memory: 8Gi
+    limits.memory: 24Gi
