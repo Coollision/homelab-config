@@ -23,7 +23,7 @@ data:
         ],
         "deny": [
           "Read(/tmp/session-mcp.json)", "Bash(cat /tmp/session-mcp.json)", "Read(/tmp/home/.ssh/id_ed25519)",
-          "Edit(/etc/claude-code/**)", "Write(/etc/claude-code/**)",
+          "Edit(/etc/claude-code/**)",
           "Bash(git config:*)", "Bash(git push --force:*)", "Bash(git push -f:*)"
         ]
       }
