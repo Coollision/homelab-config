@@ -8,6 +8,7 @@ Autoscaling self-hosted runners for the GitHub org, using Actions Runner Control
 | Org runner scale set | `workload/arc-runners/original-group` | `arc-runners` |
 
 - Workflows use `runs-on: original-group`. Scale 0 to 3 runners (dind mode, amd64 only).
+- Each runner requests 500m CPU and prefers to spread over the amd64 nodes (soft, so it still schedules when the others are full).
 - Auth is a GitHub App installed on the org; credentials live in Vault at
   `kv/workload/arc-runners/original-group` (keys `app-id`, `installation-id`, `private-key`).
 - Runner group must allow the target repos (org Settings > Actions > Runner groups).
