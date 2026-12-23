@@ -1,0 +1,192 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: {name: claude-orchestrator-hooks, namespace: claude}
+data:
+  spawn-runner: |
+    #!/bin/bash
+    # One call per queued session (or per standby request). Must return fast and only submit work.
+    # Exit 0 = submitted, 1 = retry later, 2 = refuse (the session shows Failed with the user-message below).
+    set -euo pipefail
+    NS=claude-runners
+    id="$(printf '%s' "$CLAUDE_RUNNER_ORDER_ID" | tr 'A-Z_' 'a-z-')"
+    name="runner-$id"
+    session="${CLAUDE_RUNNER_SESSION_ID:-}"
+    allowed="${ALLOWED_ACCOUNTS:-}"
+    lc() { printf '%s' "$1" | tr 'A-Z' 'a-z'; }
+    [ -n "$allowed" ] || { echo "user-message: this environment has no allowed accounts configured" >&2; exit 2; }
+
+    # Idle sessions release their pod after 30 minutes (the session resumes on the next message in a fresh pod with the
+    # conversation but not the disk); a session is released at 7.5 hours, before the 8 hour Job deadline kills it.
+    extra="--release-idle-session-min 30 --kill-session-after-min 450"
+    if [ -n "$session" ]; then
+      # Gate: only allowlisted accounts get a pod. Never log the address.
+      email="${CLAUDE_RUNNER_ACCOUNT_EMAIL:-}"; ok=0
+      IFS=',' read -ra list <<<"$allowed"
+      for a in "${list[@]}"; do [ -n "$email" ] && [ "$(lc "$a")" = "$(lc "$email")" ] && ok=1; done
+      [ "$ok" = 1 ] || { echo "user-message: this is a private environment; your account may not run sessions here" >&2; exit 2; }
+    else
+      # Standby (pre-warm) runners cannot be pinned to an account (the API refuses it) and would claim anyone's queued
+      # session without passing this gate, so they are disabled (MIN_IDLE=0). Refuse if one is ever requested.
+      echo "standby runners are disabled" >&2; exit 2
+    fi
+
+    kubectl -n "$NS" get job "$name" >/dev/null 2>&1 && exit 0   # already submitted (one order id = one workload)
+
+    active="$(kubectl -n "$NS" get pods -l app=claude-session --field-selector=status.phase!=Succeeded,status.phase!=Failed --no-headers 2>/dev/null | wc -l)"
+    if [ "$active" -ge "${MAX_RUNNERS:-10}" ]; then
+      echo "at capacity ($active runners), retry later" >&2; exit 1
+    fi
+
+    # Single-use work order -> Secret (copied before the hook exits; the file is deleted afterwards).
+    kubectl -n "$NS" create secret generic "wo-$id" --from-file=environment-secret="$CLAUDE_RUNNER_WORK_ORDER_FILE" >/dev/null
+    kubectl -n "$NS" label secret "wo-$id" app=claude-session >/dev/null
+
+    uid="$(kubectl -n "$NS" create -o jsonpath='{.metadata.uid}' -f - <<JOB
+    apiVersion: batch/v1
+    kind: Job
+    metadata:
+      name: $name
+      namespace: $NS
+      labels: {app: claude-session}
+    spec:
+      backoffLimit: 0
+      ttlSecondsAfterFinished: 120
+      activeDeadlineSeconds: 28800
+      template:
+        metadata:
+          labels: {app: claude-session}
+        spec:
+          restartPolicy: Never
+          serviceAccountName: claude-session
+          automountServiceAccountToken: true
+          enableServiceLinks: false
+          nodeSelector: {kubernetes.io/arch: amd64}
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile: {type: RuntimeDefault}
+          containers:
+            - name: runner
+              image: ${RUNNER_IMAGE:?}
+              command: ["/bin/bash", "/scripts/runner-start.sh"]
+              env:
+                - {name: HOME, value: /tmp/home}
+                - {name: EXTRA_RUNNER_ARGS, value: "$extra"}
+                - {name: MCP_ACCOUNTS, value: "$allowed"}
+                - {name: K8S_MCP_URL, value: "http://kubernetes-mcp-server.apps.svc.cluster.local:8080/mcp"}
+                - {name: KUBERNETES_SERVICE_HOST, value: kubernetes.default.svc}
+                - {name: KUBERNETES_SERVICE_PORT, value: "443"}
+                - {name: HA_URL, value: "http://homeassistant-service.smarthome.svc.cluster.local:8123"}
+                - {name: Z2M_URL, value: "http://zigbee2mqtt-service.smarthome.svc.cluster.local:8080"}
+                - {name: DISABLE_AUTOUPDATER, value: "1"}
+                - name: HA_TOKEN
+                  valueFrom: {secretKeyRef: {name: ha-token, key: token, optional: true}}
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities: {drop: [ALL]}
+              resources:
+                requests: {cpu: 250m, memory: 512Mi}
+                limits: {cpu: "2", memory: 2Gi}
+              volumeMounts:
+                - {name: tools, mountPath: /tools, readOnly: true}
+                - {name: workspace, mountPath: /workspace}
+                - {name: tmp, mountPath: /tmp}
+                - {name: managed, mountPath: /etc/claude-code, readOnly: true}
+                - {name: scripts, mountPath: /scripts, readOnly: true}
+                - {name: scripts, mountPath: /etc/ssh/ssh_config.d/claude.conf, subPath: ssh-claude.conf, readOnly: true}
+                - {name: ha-config, mountPath: /ha-config}
+                - {name: work-order, mountPath: /etc/claude/work-order, readOnly: true}
+                - {name: ssh, mountPath: /etc/claude/ssh, readOnly: true}
+          volumes:
+            - {name: tools, persistentVolumeClaim: {claimName: claude-tools, readOnly: true}}
+            - {name: workspace, emptyDir: {sizeLimit: 5Gi}}
+            - {name: tmp, emptyDir: {}}
+            - {name: managed, configMap: {name: claude-session-managed}}
+            - {name: scripts, configMap: {name: claude-session-scripts, defaultMode: 0555}}
+            - {name: work-order, secret: {secretName: "wo-$id"}}
+            - {name: ssh, secret: {secretName: claude-ssh-key, optional: true, defaultMode: 0440}}
+            - {name: ha-config, persistentVolumeClaim: {claimName: ha-config}}
+    JOB
+    )"
+    # Work order is garbage-collected together with its Job.
+    kubectl -n "$NS" patch secret "wo-$id" --type=merge \
+      -p "{\"metadata\":{\"ownerReferences\":[{\"apiVersion\":\"batch/v1\",\"kind\":\"Job\",\"name\":\"$name\",\"uid\":\"$uid\"}]}}" >/dev/null
+    echo "submitted $name" >&2
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: claude-orchestrator
+  namespace: claude
+  labels: {app: claude-orchestrator}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: claude-orchestrator}}
+  template:
+    metadata:
+      labels: {app: claude-orchestrator}
+    spec:
+      serviceAccountName: claude-orchestrator
+      automountServiceAccountToken: true
+      enableServiceLinks: false
+      nodeSelector: {kubernetes.io/arch: amd64}
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: orchestrator
+          image: node:22.24.0-bookworm
+          command: ["/bin/bash", "-c"]
+          args:
+            - |
+              set -eu
+              export HOME=/work/home NPM_CONFIG_PREFIX=/work/npm npm_config_cache=/work/npm-cache PATH=/work/bin:/work/npm/bin:$PATH
+              mkdir -p "$HOME" /work/bin
+              curl -fsSL "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" -o /work/bin/kubectl && chmod +x /work/bin/kubectl
+              npm install -g "@anthropic-ai/claude-code@$CLAUDE_VERSION" >/dev/null
+              exec claude self-hosted-runner orchestrator \
+                --environment-secret-file /etc/claude/environment/environment-secret \
+                --hooks-dir /etc/claude/hooks \
+                --min-idle "$MIN_IDLE" --expected-spawn-seconds 150 --hook-timeout 60
+          env:
+            - name: CLAUDE_VERSION
+              # renovate: datasource=npm depName=@anthropic-ai/claude-code
+              value: "2.1.355"
+            - name: KUBECTL_VERSION
+              # renovate: datasource=github-releases depName=kubernetes/kubernetes
+              value: "v1.36.6"
+            - {name: MIN_IDLE, value: "0"}
+            - {name: MAX_RUNNERS, value: "10"}
+            - name: RUNNER_IMAGE
+              # renovate: datasource=docker depName=node
+              value: "node:22.24.0-bookworm"
+            - {name: KUBERNETES_SERVICE_HOST, value: kubernetes.default.svc}
+            - {name: KUBERNETES_SERVICE_PORT, value: "443"}
+            - {name: DISABLE_AUTOUPDATER, value: "1"}
+            # Created by hand, never committed (see README). Empty list = the hook refuses everything.
+            - name: ALLOWED_ACCOUNTS
+              valueFrom: {secretKeyRef: {name: claude-allowed-accounts, key: emails, optional: true}}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 100m, memory: 256Mi}
+            limits: {cpu: "1", memory: 1Gi}
+          volumeMounts:
+            - {name: work, mountPath: /work}
+            - {name: tmp, mountPath: /tmp}
+            - {name: hooks, mountPath: /etc/claude/hooks, readOnly: true}
+            - {name: environment-secret, mountPath: /etc/claude/environment, readOnly: true}
+      volumes:
+        - {name: work, emptyDir: {}}
+        - {name: tmp, emptyDir: {}}
+        - {name: hooks, configMap: {name: claude-orchestrator-hooks, defaultMode: 0555}}
+        - {name: environment-secret, secret: {secretName: claude-environment-secret}}
