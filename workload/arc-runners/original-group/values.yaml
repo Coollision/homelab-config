@@ -25,7 +25,19 @@ gha-runner-scale-set:
     type: dind
 
   template:
+    metadata:
+      labels:
+        app: original-group-runner
     spec:
+      # Spread parallel jobs over the amd64 nodes. Soft on purpose: when the other nodes are
+      # full, a runner must still schedule rather than stay Pending.
+      topologySpreadConstraints:
+        - maxSkew: 1
+          topologyKey: kubernetes.io/hostname
+          whenUnsatisfiable: ScheduleAnyway
+          labelSelector:
+            matchLabels:
+              app: original-group-runner
       # Org workflows assume x86; worker-red is arm64.
       nodeSelector:
         kubernetes.io/arch: amd64
@@ -35,7 +47,7 @@ gha-runner-scale-set:
           command: ["/home/runner/run.sh"]
           resources:
             requests:
-              cpu: 250m
+              cpu: 500m
               memory: 512Mi
             limits:
               memory: 2Gi
