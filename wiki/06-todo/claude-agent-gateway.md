@@ -16,16 +16,15 @@ auto-sync off.
 
 | Part | What runs |
 |---|---|
-| Orchestrator | Deployment in namespace `claude`; holds the environment secret; the spawn hook creates a Job in `claude-runners` (max 10 sessions, 8 hour deadline) |
+| Orchestrator | Deployment in namespace `claude`; holds the environment secret; the spawn hook creates a Job in `claude-runners` (max 10 sessions at 512Mi requested and 2Gi limit each, 8 hour deadline, low priority, kept off the DNS node when possible). Creating ConfigMap `claude-rescue` in `claude-runners` starts sessions without the Home Assistant volume |
 | Account gate | Allowlist in the Secret `claude-allowed-accounts`, checked by the spawn hook and again by the session wrapper. Other org members can queue a session, it fails |
 | Access | **Admin on purpose** (replaces the "no cluster credentials" rule in [Common rules](#common)): the session ServiceAccount is bound to `cluster-admin`, plus `argocd --core`, ansible and SSH with a dedicated key |
 | Vault | Kubernetes auth, role `claude-session`, read and write on `kv/*` without delete or destroy (command in the README on the `tests` branch), token revoked after loading. Paths: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh`, `memory`, `skills`, `ansible-inventory`, optional `k8s-mcp`. `kv/workload/claude` holds the node CIDR and WAN IP for the NetworkPolicy |
 | GitHub | `GH_TOKEN` gives full `gh` and `git push` (replaces the separate push identity in [Pushing changes](#remote-push)). Pushing to `master` is intended (skills such as `/promote-test-app` do it); only the allowlisted account can start a session. Force-push is denied in managed settings, a guard rail only |
 | Home Assistant | The live config volume is mounted read-write at `/ha-config` (replaces "never mount" in [Parked](#parked)), and `ha-mcp` runs over stdio inside the session pod |
 | Permissions | Managed settings from a ConfigMap; removals in Home Assistant and `kubectl delete` of namespaces, PVs, PVCs and Longhorn volumes ask on the phone. Prefix rules like these are guard rails, not a security boundary |
-| Tools | Seeded onto a shared volume by a sync-hook Job; some are fetched as "latest" |
 | Deadline | Update the runners before 2027-02-16 (auto mode server checks) |
-| Image | `ghcr.io/coollision/claude-session` for the session and orchestrator pods, built from `images/claude-session/` on `master` (on changes and weekly), published only after a smoke test. Renovate automerges minor and patch bumps of its tool versions |
+| Image | `ghcr.io/coollision/claude-session` for the session and orchestrator pods, built from `images/claude-session/` on `master` (on changes and weekly), published only after a smoke test. Renovate automerges minor and patch bumps of its tool versions. Pods use `latest` with `imagePullPolicy: Always` |
 | Memory inbox | `scripts/claude-context-sync.sh --inbox` diffs what cloud sessions wrote (`kv/claude-session/memory-inbox`) against the local reviewed memory, changing nothing |
 
 Open for the PoC:

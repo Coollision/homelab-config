@@ -18,12 +18,6 @@
     },
     {
       "customType": "regex",
-      "description": "Tool versions in env values of the Claude self-hosted manifests; each has a `# renovate:` comment on the line above its `value:`",
-      "managerFilePatterns": ["/(^|\\/)claude-self-hosted\\/.+\\.yaml$/"],
-      "matchStrings": ["# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+value: [\"']?(?:[a-z0-9./-]+:)?(?<currentValue>[^\"'\\s]+)"]
-    },
-    {
-      "customType": "regex",
       "description": "Tool versions in ARG lines of the Claude session image; each has a `# renovate:` comment above it",
       "managerFilePatterns": ["/^images\\/claude-session\\/Dockerfile$/"],
       "matchStrings": ["# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG [A-Z_]+=(?<currentValue>\\S+)"]
