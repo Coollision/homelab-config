@@ -36,7 +36,6 @@ data:
   runner-start.sh: |
     #!/bin/bash
     set -eu
-    export PATH=/tools/bin:/tools/npm/bin:$PATH
     mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
     # Optional SSH identity from a Secret (mounted group-readable by fsGroup, which ssh refuses): copy with 0600.
     if [ -r /etc/claude/ssh/id_ed25519 ]; then
@@ -84,7 +83,6 @@ data:
     # Runner lifecycle hook: keep unpushed work when a pod is released, killed or drained. It goes to Vault
     # (kv/claude-session/rescue/<session>), never to the public repo. Restore with rescue-restore.sh.
     set -u
-    export PATH=/tools/bin:$PATH
     VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
     g() { git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
     tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
@@ -135,8 +133,6 @@ data:
     # read-only path, revoked right after use, never exported) and sets up the session like the laptop:
     # API keys and tokens as env vars, the Claude SSH key, the private ansible inventory, memory and local-only skills.
     set -u
-    export PATH=/tools/venv/bin:/tools/bin:/tools/npm/bin:$PATH
-    export ANSIBLE_COLLECTIONS_PATH=/tools/collections
     export VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
     MCP_FILE=/tmp/session-mcp.json
     cfg="${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
@@ -167,7 +163,7 @@ data:
       # so identity and credential helper are injected here through the environment).
       if [ -n "${GH_TOKEN:-}" ]; then
         export GIT_CONFIG_COUNT=4 \
-          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/tools/bin/gh auth git-credential' \
+          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/usr/local/bin/gh auth git-credential' \
           GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1='Claude (cluster session)' \
           GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2='claude-session@users.noreply.github.com' \
           GIT_CONFIG_KEY_3=core.hooksPath GIT_CONFIG_VALUE_3=.githooks
@@ -204,7 +200,7 @@ data:
       echo "session-wrapper: Vault login failed; starting without secrets, memory and skills" >&2
     fi
     unset vt jwt sec envs key
-    # argocd runs in --core mode against the Kubernetes API, namespace argocd (see the argocd wrapper in /tools/bin)
+    # argocd runs in --core mode against the Kubernetes API, namespace argocd (see the argocd wrapper in images/claude-session/Dockerfile)
     mkdir -p "$HOME/.kube"
     cat > "$HOME/.kube/argocd-config" <<KUBE
     apiVersion: v1
@@ -275,7 +271,7 @@ data:
     jq -n --arg url "$url" --arg h "$hdr" --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
       '{mcpServers:(
          {}
-         + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/tools/bin/ha-mcp",args:[],env:{HOMEASSISTANT_URL:$hau,HOMEASSISTANT_TOKEN:$hat}}} else {} end)
+         + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/usr/local/bin/ha-mcp",args:[],env:{HOMEASSISTANT_URL:$hau,HOMEASSISTANT_TOKEN:$hat}}} else {} end)
        )}' > "$MCP_FILE"
     extra+=(--mcp-config "$MCP_FILE")
     exec "$CLAUDE_RUNNER_CLAUDE_BIN" "$@" ${extra[@]+"${extra[@]}"}

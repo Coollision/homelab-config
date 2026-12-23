@@ -5,7 +5,6 @@ kind: Kustomization
 resources:
   - 00-namespace.yaml
   - 01-rbac.yaml
-  - 02-tools.yaml
   - 03-session-config.yaml
   - 04-networkpolicy.yaml
   - 05-orchestrator.yaml

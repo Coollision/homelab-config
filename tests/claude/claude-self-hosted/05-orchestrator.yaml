@@ -41,6 +41,15 @@ data:
     kubectl -n "$NS" create secret generic "wo-$id" --from-file=environment-secret="$CLAUDE_RUNNER_WORK_ORDER_FILE" >/dev/null
     kubectl -n "$NS" label secret "wo-$id" app=claude-session >/dev/null
 
+    # Rescue mode: while ConfigMap claude-rescue exists, sessions start without the Home Assistant volume, so a broken
+    # volume does not block the session that has to repair it.
+    ha_mount="- {name: ha-config, mountPath: /ha-config}"
+    ha_volume="- {name: ha-config, persistentVolumeClaim: {claimName: ha-config}}"
+    if kubectl -n "$NS" get configmap claude-rescue >/dev/null 2>&1; then
+      ha_mount=""; ha_volume=""
+      echo "rescue mode: $name starts without /ha-config" >&2
+    fi
+
     uid="$(kubectl -n "$NS" create -o jsonpath='{.metadata.uid}' -f - <<JOB
     apiVersion: batch/v1
     kind: Job
@@ -81,6 +90,7 @@ data:
           containers:
             - name: runner
               image: ${RUNNER_IMAGE:?}
+              imagePullPolicy: Always
               command: ["/bin/bash", "/scripts/runner-start.sh"]
               env:
                 - {name: HOME, value: /tmp/home}
@@ -99,27 +109,25 @@ data:
                 readOnlyRootFilesystem: true
                 capabilities: {drop: [ALL]}
               resources:
-                requests: {cpu: 250m, memory: 1Gi}
+                requests: {cpu: 250m, memory: 512Mi}
                 limits: {cpu: "2", memory: 2Gi}
               volumeMounts:
-                - {name: tools, mountPath: /tools, readOnly: true}
                 - {name: workspace, mountPath: /workspace}
                 - {name: tmp, mountPath: /tmp}
                 - {name: managed, mountPath: /etc/claude-code, readOnly: true}
                 - {name: scripts, mountPath: /scripts, readOnly: true}
                 - {name: scripts, mountPath: /etc/ssh/ssh_config.d/claude.conf, subPath: ssh-claude.conf, readOnly: true}
-                - {name: ha-config, mountPath: /ha-config}
+                $ha_mount
                 - {name: work-order, mountPath: /etc/claude/work-order, readOnly: true}
                 - {name: ssh, mountPath: /etc/claude/ssh, readOnly: true}
           volumes:
-            - {name: tools, persistentVolumeClaim: {claimName: claude-tools, readOnly: true}}
             - {name: workspace, emptyDir: {sizeLimit: 5Gi}}
             - {name: tmp, emptyDir: {}}
             - {name: managed, configMap: {name: claude-session-managed}}
             - {name: scripts, configMap: {name: claude-session-scripts, defaultMode: 0555}}
             - {name: work-order, secret: {secretName: "wo-$id"}}
             - {name: ssh, secret: {secretName: claude-ssh-key, optional: true, defaultMode: 0440}}
-            - {name: ha-config, persistentVolumeClaim: {claimName: ha-config}}
+            $ha_volume
     JOB
     )"
     # Work order is garbage-collected together with its Job.
@@ -153,31 +161,24 @@ spec:
         seccompProfile: {type: RuntimeDefault}
       containers:
         - name: orchestrator
-          image: node:22.24.0-bookworm
+          # Same image as the session pods (images/claude-session on master, built weekly and on version bumps).
+          image: ghcr.io/coollision/claude-session:latest
+          imagePullPolicy: Always
           command: ["/bin/bash", "-c"]
           args:
             - |
               set -eu
-              export HOME=/work/home NPM_CONFIG_PREFIX=/work/npm npm_config_cache=/work/npm-cache PATH=/work/bin:/work/npm/bin:$PATH
-              mkdir -p "$HOME" /work/bin
-              curl -fsSL "https://dl.k8s.io/release/$KUBECTL_VERSION/bin/linux/amd64/kubectl" -o /work/bin/kubectl && chmod +x /work/bin/kubectl
-              npm install -g "@anthropic-ai/claude-code@$CLAUDE_VERSION" >/dev/null
+              export HOME=/work/home
+              mkdir -p "$HOME"
               exec claude self-hosted-runner orchestrator \
                 --environment-secret-file /etc/claude/environment/environment-secret \
                 --hooks-dir /etc/claude/hooks \
                 --min-idle "$MIN_IDLE" --expected-spawn-seconds 150 --hook-timeout 60
           env:
-            - name: CLAUDE_VERSION
-              # renovate: datasource=npm depName=@anthropic-ai/claude-code
-              value: "2.1.355"
-            - name: KUBECTL_VERSION
-              # renovate: datasource=github-releases depName=kubernetes/kubernetes
-              value: "v1.36.6"
             - {name: MIN_IDLE, value: "0"}
-            - {name: MAX_RUNNERS, value: "3"}
+            - {name: MAX_RUNNERS, value: "10"}
             - name: RUNNER_IMAGE
-              # renovate: datasource=docker depName=node
-              value: "node:22.24.0-bookworm"
+              value: "ghcr.io/coollision/claude-session:latest"
             - {name: KUBERNETES_SERVICE_HOST, value: kubernetes.default.svc}
             - {name: KUBERNETES_SERVICE_PORT, value: "443"}
             - {name: DISABLE_AUTOUPDATER, value: "1"}

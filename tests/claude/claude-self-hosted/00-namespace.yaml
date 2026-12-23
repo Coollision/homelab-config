@@ -12,7 +12,8 @@ value: -100
 preemptionPolicy: Never
 description: Claude session pods give way to everything else.
 ---
-# Hard ceiling for the session pods; the spawn hook allows fewer (MAX_RUNNERS).
+# Backstop for the session pods. The real limit is MAX_RUNNERS (10) in the spawn hook; keep this above MAX_RUNNERS times
+# the pod's requests and limits (the quota counts what is requested, not what is used).
 apiVersion: v1
 kind: ResourceQuota
 metadata:

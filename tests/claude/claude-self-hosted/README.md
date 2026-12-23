@@ -6,7 +6,7 @@ auto-sync off: sync by hand (`argocd app sync claude-self-hosted`). Design and s
 
 ```
 claude.ai/code (phone) ──► Anthropic queue ──► orchestrator (ns claude, holds the environment secret)
-                                                   │ spawn-runner hook: account allowlist, max 3 pods
+                                                   │ spawn-runner hook: account allowlist, max 10 pods
                                                    ▼
                               Job + single-use work order (ns claude-runners, one pod per session, fresh disk)
                                  session wrapper ─► Vault (Kubernetes auth, 15 min token) ─► env, ssh key, memory, skills
@@ -22,11 +22,28 @@ cannot pin standby runners to an account, so a standby runner could claim someon
 |---|---|
 | `00-namespace.yaml` | ns `claude-runners` (Pod Security `restricted`) + ResourceQuota (12 pods) |
 | `01-rbac.yaml` | orchestrator Role; session ServiceAccount bound to `cluster-admin` |
-| `02-tools.yaml` | shared tools volume + seed Job (Argo sync hook): kubectl, helm, yq, jq, argocd, gh, uv, ha-mcp, ansible, claude. Versions pinned, Renovate updates them |
 | `03-session-config.yaml` | managed settings, per-session wrapper, ssh client config |
 | `04-networkpolicy.yaml` | egress for session pods and the orchestrator |
 | `05-orchestrator.yaml` | spawn-runner hook + orchestrator Deployment |
 | `06-ha-config.yaml` | static PV/PVC onto the Home Assistant config volume |
+
+## Image
+
+Orchestrator and session pods run `ghcr.io/coollision/claude-session:latest` (`imagePullPolicy: Always`). It is built from
+`images/claude-session` on `master` by the `claude-session-image` workflow: smoke-tested, published on changes and weekly,
+tool versions bumped by Renovate. A new build reaches the next session pod; restart the orchestrator to move it too.
+To pin or roll back, set `RUNNER_IMAGE` and the orchestrator `image` to a `sha-<8>` tag.
+
+## Capacity
+
+At most 10 session pods (`MAX_RUNNERS`), low priority, kept off the DNS node when possible. Each requests 512Mi and is
+limited to 2Gi (measured peaks are mostly 300-600Mi, outliers above 1Gi). The ResourceQuota (8Gi requested, 24Gi limit)
+is only a backstop above that.
+
+## Rescue mode
+
+Sessions cannot start when the Home Assistant volume cannot be mounted. To start them without it:
+`kubectl -n claude-runners create configmap claude-rescue`; remove the ConfigMap afterwards.
 
 The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload/claude`) at sync time.
 
@@ -46,7 +63,7 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 - The session instructions tell Claude to treat fetched content as data and to push work to `claude/*` early. That
   lowers the chance of a prompt injection working, it does not prevent it.
 - Home Assistant: the whole config volume is mounted read-write at `/ha-config`, and `ha-mcp` runs over stdio from the
-  tools volume (the deployed ha-mcp is OAuth-only, a headless session cannot use it). Files are owned by uid 1000.
+  session image (the deployed ha-mcp is OAuth-only, a headless session cannot use it). Files are owned by uid 1000.
 - Only removals (`ha_remove_*`) and `kubectl delete ns|pv|pvc|volumes.longhorn.io` ask for approval on the phone.
 - Update runners before 2027-02-16 (auto mode server checks), see the deploy docs.
 
@@ -73,11 +90,10 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 ## Remove
 
 Delete the Application, then the namespaces `claude-runners` and, for the orchestrator objects, the `claude-*` resources
-in `claude` (the tools volume goes with its namespace). The Vault role is removed separately.
+in `claude` (a leftover `claude-tools` volume goes with its namespace). The Vault role is removed separately.
 
 ## Rescue and memory
 
-- At most 3 session pods, low priority, kept off the DNS node when possible.
 - When a pod is released or killed, the `post-session` hook saves uncommitted and unpushed work to
   `kv/claude-session/rescue/<session>`; in a session, `bash /scripts/rescue-restore.sh` lists and unpacks it.
 - `memory-save.sh` writes `kv/claude-session/memory-inbox`. Sessions load it as unreviewed notes; review it from the
