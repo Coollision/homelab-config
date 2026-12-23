@@ -19,6 +19,12 @@
       "description": "Tool versions in env values of the Claude self-hosted manifests; each has a `# renovate:` comment on the line above its `value:`",
       "managerFilePatterns": ["/(^|\\/)claude-self-hosted\\/.+\\.yaml$/"],
       "matchStrings": ["# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+value: [\"']?(?:[a-z0-9./-]+:)?(?<currentValue>[^\"'\\s]+)"]
+    },
+    {
+      "customType": "regex",
+      "description": "Tool versions in ARG lines of the Claude session image; each has a `# renovate:` comment above it",
+      "managerFilePatterns": ["/^images\\/claude-session\\/Dockerfile$/"],
+      "matchStrings": ["# renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>\\S+)(?: versioning=(?<versioning>\\S+))?(?: extractVersion=(?<extractVersion>\\S+))?\\s+ARG [A-Z_]+=(?<currentValue>\\S+)"]
     }
   ],
   "ignorePaths": ["**/disabled-*/**"],
@@ -39,9 +45,18 @@
     },
     {
       "description": "Claude self-hosted - stay on Node 22 until the tools are tested on a newer one",
-      "matchFileNames": ["**/claude-self-hosted/**"],
+      "matchFileNames": ["**/claude-self-hosted/**", "images/claude-session/**"],
       "matchPackageNames": ["node"],
       "allowedVersions": "<23"
+    },
+    {
+      "description": "Claude session image - auto update patch and minor; the build smoke-tests before it publishes",
+      "matchBaseBranches": ["master"],
+      "matchFileNames": ["images/claude-session/**"],
+      "matchUpdateTypes": ["minor", "patch"],
+      "groupName": "claude session image",
+      "automerge": true,
+      "automergeType": "pr"
     },
     {
       "description": "Images in lib/ templates fan out to every dependent app: PR only, never automerge",

@@ -14,6 +14,16 @@ slug="$(printf '%s' "$root" | sed 's#[/_.]#-#g')"
 mem="${CLAUDE_MEMORY_DIR:-$cfg/projects/$slug/memory}"
 [ -d "$mem" ] || { echo "memory dir not found: $mem (set CLAUDE_MEMORY_DIR)" >&2; exit 1; }
 
+# --inbox: show what cloud sessions wrote (kv/claude-session/memory-inbox) compared with the local, reviewed memory.
+# Nothing is changed: copy over what you accept, then run this script without arguments to publish it.
+if [ "${1:-}" = --inbox ]; then
+  out="$(mktemp -d "${TMPDIR:-/tmp}/claude-inbox.XXXXXX")"
+  vault kv get -mount=kv -field=tgz_b64 claude-session/memory-inbox | base64 -d | tar -xzf - -C "$out"
+  diff -ru "$mem" "$out" || true
+  echo "inbox unpacked in $out (local memory: $mem)"
+  exit 0
+fi
+
 tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
 tar -C "$mem" -czf "$tmp/memory.tgz" .
 
