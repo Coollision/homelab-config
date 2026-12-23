@@ -6,7 +6,7 @@ auto-sync off: sync by hand (`argocd app sync claude-self-hosted`). Design and s
 
 ```
 claude.ai/code (phone) ──► Anthropic queue ──► orchestrator (ns claude, holds the environment secret)
-                                                   │ spawn-runner hook: account allowlist, max 10 pods
+                                                   │ spawn-runner hook: account allowlist, max 3 pods
                                                    ▼
                               Job + single-use work order (ns claude-runners, one pod per session, fresh disk)
                                  session wrapper ─► Vault (Kubernetes auth, 15 min token) ─► env, ssh key, memory, skills
@@ -74,3 +74,11 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 
 Delete the Application, then the namespaces `claude-runners` and, for the orchestrator objects, the `claude-*` resources
 in `claude` (the tools volume goes with its namespace). The Vault role is removed separately.
+
+## Rescue and memory
+
+- At most 3 session pods, low priority, kept off the DNS node when possible.
+- When a pod is released or killed, the `post-session` hook saves uncommitted and unpushed work to
+  `kv/claude-session/rescue/<session>`; in a session, `bash /scripts/rescue-restore.sh` lists and unpacks it.
+- `memory-save.sh` writes `kv/claude-session/memory-inbox`. Sessions load it as unreviewed notes; review it from the
+  laptop with `scripts/claude-context-sync.sh --inbox`.

@@ -5,7 +5,14 @@ metadata:
   labels:
     pod-security.kubernetes.io/enforce: restricted
 ---
-# Hard ceiling for the autoscaled session pods (max 10 sessions + a couple of standby runners).
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata: {name: claude-session}
+value: -100
+preemptionPolicy: Never
+description: Claude session pods give way to everything else.
+---
+# Hard ceiling for the session pods; the spawn hook allows fewer (MAX_RUNNERS).
 apiVersion: v1
 kind: ResourceQuota
 metadata:

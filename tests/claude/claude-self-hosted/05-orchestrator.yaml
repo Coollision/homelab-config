@@ -57,6 +57,17 @@ data:
           labels: {app: claude-session}
         spec:
           restartPolicy: Never
+          # Sessions are the first thing to evict, and stay off the node that runs cluster DNS when they can.
+          priorityClassName: claude-session
+          terminationGracePeriodSeconds: 120
+          affinity:
+            podAntiAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  podAffinityTerm:
+                    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                    labelSelector: {matchLabels: {k8s-app: kube-dns}}
+                    topologyKey: kubernetes.io/hostname
           serviceAccountName: claude-session
           automountServiceAccountToken: true
           enableServiceLinks: false
@@ -88,7 +99,7 @@ data:
                 readOnlyRootFilesystem: true
                 capabilities: {drop: [ALL]}
               resources:
-                requests: {cpu: 250m, memory: 512Mi}
+                requests: {cpu: 250m, memory: 1Gi}
                 limits: {cpu: "2", memory: 2Gi}
               volumeMounts:
                 - {name: tools, mountPath: /tools, readOnly: true}
@@ -163,7 +174,7 @@ spec:
               # renovate: datasource=github-releases depName=kubernetes/kubernetes
               value: "v1.36.6"
             - {name: MIN_IDLE, value: "0"}
-            - {name: MAX_RUNNERS, value: "10"}
+            - {name: MAX_RUNNERS, value: "3"}
             - name: RUNNER_IMAGE
               # renovate: datasource=docker depName=node
               value: "node:22.24.0-bookworm"
