@@ -1,5 +1,6 @@
-# The node CIDR and the WAN IP come from Vault (kv/workload/claude) via the lovely plugin at sync time; never commit real values.
-# Session pods: DNS, API server + SSH on the node network, HA/Z2M web ports, Vault, the cluster MCP, public internet.
+# The node CIDR, home CIDR, werkplek IP and WAN IP come from Vault (kv/workload/claude) via the lovely plugin at sync time; never commit real values.
+# Session pods: DNS, API server + SSH on the node network, SSH on the home network,
+# the werkplek web app, HA/Z2M web ports, Vault, the cluster MCP, public internet.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: claude-session, namespace: claude-runners}
@@ -14,6 +15,11 @@ spec:
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
     - to: [{ipBlock: {cidr: <secret:kv/data/workload/claude~node_cidr>}}]
       ports: [{protocol: TCP, port: 6443}, {protocol: TCP, port: 22}]
+    # Home network: SSH to hosts outside the cluster, and the one web app there that sessions read (HTTPS only).
+    - to: [{ipBlock: {cidr: <secret:kv/data/workload/claude~home_cidr>}}]
+      ports: [{protocol: TCP, port: 22}]
+    - to: [{ipBlock: {cidr: "<secret:kv/data/workload/claude~werkplek_ip>/32"}}]
+      ports: [{protocol: TCP, port: 443}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: smarthome}}
           podSelector: {matchLabels: {app.kubernetes.io/name: homeassistant}}

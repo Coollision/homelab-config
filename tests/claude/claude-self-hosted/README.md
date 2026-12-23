@@ -45,7 +45,8 @@ is only a backstop above that.
 Sessions cannot start when the Home Assistant volume cannot be mounted. To start them without it:
 `kubectl -n claude-runners create configmap claude-rescue`; remove the ConfigMap afterwards.
 
-The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload/claude`) at sync time.
+The addresses in the network policy come from Vault (`kv/workload/claude`) at sync time. Besides the node network,
+sessions reach SSH on the home network and HTTPS on the one host there that serves the werkplek app.
 
 ## Access model (admin on purpose)
 
@@ -73,7 +74,8 @@ The node CIDR and the WAN IP in the network policy come from Vault (`kv/workload
 2. `kubectl -n claude create secret generic claude-environment-secret --from-literal=environment-secret=<secret>`
 3. `kubectl -n claude create secret generic claude-allowed-accounts --from-literal=emails=<your account email>`
 4. Vault: role `claude-session` (15 min token, bound to the ServiceAccount `claude-session` in `claude-runners`) with
-   the policy below, plus `kv/workload/claude` with `node_cidr` and `wan_ip`. `policy write` replaces the whole policy
+   the policy below, plus `kv/workload/claude` with `node_cidr`,
+   `home_cidr`, `werkplek_ip` and `wan_ip`. `policy write` replaces the whole policy
    and needs an admin token, so run it from your own machine:
 
    ```sh
