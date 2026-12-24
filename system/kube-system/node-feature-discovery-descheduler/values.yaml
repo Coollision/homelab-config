@@ -101,6 +101,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemoveDuplicates"
           - name: "RemovePodsHavingTooManyRestarts"
             args:
@@ -167,6 +172,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemoveDuplicates"
           - name: "RemovePodsHavingTooManyRestarts"
             args:
@@ -202,6 +212,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemovePodsViolatingNodeAffinity"
             args:
               nodeAffinityType:
