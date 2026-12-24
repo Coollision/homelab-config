@@ -39,6 +39,8 @@ config:
   N8N_ENCRYPTION_KEY: <secret:kv/data/workload/smarthome/n8n~encryption-key>
   N8N_HOST: n8n.<secret:kv/data/shared/domains~domain>
   N8N_PORT: "5678"
+  # telemetry is not reachable from here and only produced ECONNREFUSED errors
+  N8N_DIAGNOSTICS_ENABLED: "false"
   N8N_PROTOCOL: https
   # Renamed in 2.x: WEBHOOK_URL is deprecated in favour of N8N_WEBHOOK_URL, which sets
   # the base URL for both test and production webhooks.

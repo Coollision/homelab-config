@@ -3,6 +3,16 @@
 storage-operator:
   smb:
     enabled: true
+  config:
+    data:
+      smb:
+        # chart default 2s cost a constant ~54m CPU; a share now appears up to 10s after its volume attaches
+        mountReconcileInterval: 10
+      resources:
+        smbServer:
+          requests:
+            cpu: 100m
+            memory: 128Mi
 
   # Replaces the old shell `pv-reclaimer` app. Defaults are parity with it (every Released PV,
   # any policy, whole claimRef). retainOnly limits it to Retain-policy PVs so it never races the

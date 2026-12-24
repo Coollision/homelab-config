@@ -296,9 +296,9 @@ argo-cd:
               values:
               - rpi
     env:
-      # Soft cap for the Go runtime (~87% of limits.memory). Working set is a GC sawtooth (580-1010Mi), so the peaks
+      # Soft cap for the Go runtime (~70% of limits.memory, the rest is headroom for short spikes). Working set is a GC sawtooth (580-1010Mi), so the peaks
       # are mostly garbage; a lower cap makes the GC run earlier instead of the kernel OOMKilling at the limit.
-      # Keep in sync with limits.memory. The "MiB" unit is required ("Mi" is invalid). See wiki known-issues.
+      # Revisit when limits.memory changes. The "MiB" unit is required ("Mi" is invalid). See wiki known-issues.
       - name: GOMEMLIMIT
         value: "980MiB"
     resources:
@@ -306,7 +306,7 @@ argo-cd:
         memory: 845Mi
         cpu: 100m
       limits:
-        memory: 1126Mi
+        memory: 1400Mi
         cpu: 1000m
 
   server:
@@ -401,7 +401,7 @@ argo-cd:
         resources:
           requests:
             memory: 128Mi
-            cpu: 250m
+            cpu: 100m
           limits:
             # Sized to controller.{status,operation}.processors=2 (the real CMP
             # concurrency cap — parallelismlimit is ineffective for sidecar plugins).

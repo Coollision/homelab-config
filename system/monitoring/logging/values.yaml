@@ -28,6 +28,10 @@ alloy:
           hostPath:
             path: /etc/machine-id
   alloy:
+    # ~245Mi p99 per node; without a request the scheduler did not count it at all
+    resources:
+      requests:
+        memory: 256Mi
     listenPort: 3101
     extraEnv:
       - name: HOST_NODE_NAME
@@ -369,10 +373,10 @@ loki:
     resources:
       requests:
         cpu: 150m
-        memory: 512Mi
+        memory: 640Mi
       limits:
         cpu: 750m
-        memory: 1Gi
+        memory: 1280Mi
   read:
     replicas: 0
   backend:
@@ -408,12 +412,19 @@ loki:
     resources:
       requests:
         cpu: 100m
-        memory: 512Mi
+        memory: 320Mi
       limits:
         cpu: 500m
         memory: 768Mi
   resultsCache:
     allocatedMemory: 128
+    # chart default is 500m CPU; ~10m measured under query load. Memory = the chart's own value for 128 MB.
+    resources:
+      requests:
+        cpu: 100m
+        memory: 154Mi
+      limits:
+        memory: 154Mi
   # Disable synthetic canary probes — not useful for homelab, saves ~3 pods
   lokiCanary:
     enabled: false

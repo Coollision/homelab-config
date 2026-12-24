@@ -1,4 +1,11 @@
 keel:
+  # Everything is deployed by ArgoCD, so there are no Helm releases to watch. Keel used a constant ~400m CPU
+  # with the Helm provider on and a 1m default poll.
+  helmProvider:
+    enabled: false
+  polling:
+    defaultSchedule: "@every 5m"
+
   image:
     repository: fardjad/keel
     tag: latest

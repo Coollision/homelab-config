@@ -8,10 +8,10 @@ statefulset:
 resources:
   requests:
     cpu: 60m
-    memory: 128Mi
+    memory: 256Mi
   limits:
     cpu: 500m
-    memory: 256Mi
+    memory: 384Mi
 profile: linuxserver
 ingress_internal:
   host: tautulli.<secret:kv/data/shared/domains~local>
