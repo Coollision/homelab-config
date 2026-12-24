@@ -211,7 +211,9 @@ promstack:
           resendDelay: 5m
           forOutageTolerance: 1h   # restore pending/firing `for:` state across restarts (default)
           forGracePeriod: 10m      # hold restored alerts as pending this long after restart (default)
-      retention: 90d
+      # ~35 days of history is enough (35d took ~18GiB on 2026-12-24). retentionSize is the safety cap;
+      # kept at 18GiB so it also fits the old 20Gi filesystem until the volume has grown to 25Gi.
+      retention: 35d
       retentionSize: 18GiB
       enableAdminAPI: true
       # Backfill path for data recorded while the cluster was down (e.g. the UPS discharge log a
@@ -274,7 +276,7 @@ promstack:
               - ReadWriteOnce
             resources:
               requests:
-                storage: 20Gi
+                storage: 25Gi
       ruleSelectorNilUsesHelmValues: false
       serviceMonitorSelectorNilUsesHelmValues: false
       podMonitorSelectorNilUsesHelmValues: false
@@ -597,6 +599,10 @@ promstack:
       # 15m version fired nightly: the 04:02 backup/snapshot window saturates the VM worker's disk
       # for 10-30 min (load 10-22 per core, iowait ~25%).
       NodeSystemSaturation: true
+      # Stayed firing for days on old failed Jobs while later runs succeeded. Replaced by "last
+      # success too old" rules (CertPushStale, CronJobLastSuccessTooOld, LonghornVolumeBackupStale)
+      # in templates/prometheusrules.yaml.
+      KubeJobFailed: true
     rules:
       etcd: false
       # Rule groups for the three control-plane scrapes disabled above. Without these
@@ -637,7 +643,7 @@ storage:
     mountPath: /data/prometheus
     storagePath: prometheus-prometheus-monitoring-promstack-0
     volumeName: monitoring-prometheus
-    size: "20Gi"
+    size: "25Gi"
     replicas: 2  # scraped metrics, reproducible — 2 replicas survive one node down
     type: longhorn
     accessMode: ReadWriteOnce

@@ -16,9 +16,9 @@ Heavily tuned for a resource-constrained homelab rather than left at chart defau
 aggressive `metricRelabelings` drop high-cardinality Go-runtime and process metrics from
 nearly every scrape target (kube-apiserver, kube-scheduler, node-exporter, kubelet/cAdvisor,
 etc.), Prometheus itself runs with `native-histograms` enabled and a capped
-`query.max-samples`/`query.max-concurrency`, and storage is a 20Gi Longhorn PVC. Retention is configured as 90d, but
-`retentionSize: 18GiB` is the cap that actually bites, so effective retention is shorter
-(roughly three weeks at the time of writing).
+`query.max-samples`/`query.max-concurrency`, and storage is a 25Gi Longhorn volume. Retention is 35d, with
+`retentionSize: 18GiB` as a safety cap (35d took ~18GiB at the time of writing). The PVC's reported capacity
+(30Gi) is a leftover from an earlier size; the PV and Longhorn volume sizes are the real ones.
 
 **Backfill path:** the remote-write receiver (`/api/v1/write`) and a 3-day `outOfOrderTimeWindow`
 are on so data recorded while the cluster was down can be pushed afterwards, such as the UPS
@@ -139,7 +139,7 @@ There are two rule engines but **one Slack channel and one severity convention**
 
 | What | Engine | Where it lives | Routing |
 |---|---|---|---|
-| Everything metric-based (kube defaults, Longhorn, UPS, NAS, certificates) | Prometheus rules | `values.yaml` (defaults) + `templates/prometheusrules.yaml` | Alertmanager (`promstack.alertmanager.config`) |
+| Everything metric-based (kube defaults, Longhorn, UPS, NAS, certificates, CronJobs, ArgoCD) | Prometheus rules | `values.yaml` (defaults) + `templates/prometheusrules.yaml` | Alertmanager (`promstack.alertmanager.config`) |
 | Log-based (NAS failed logins, error surge, log-volume surge) | Grafana-managed rules on Loki | `grafana-alerts/log-alerts.yaml` | Grafana policy in `grafana-alerts/notifications.yaml` |
 
 Metric alerts are PrometheusRules rather than Grafana rules on purpose: they are reviewable in git,
@@ -176,6 +176,13 @@ and is used by both Alertmanager and Grafana provisioning.
   for 1h** and **instance-manager >0.8 cores for 1h**. The snapshot-count alert catches a stuck snapshot cleanup that
   robustness alerts miss, see
   [Known Issues → stuck snapshot cleanup](../05-operations/known-issues.md#longhorn-stuck-snapshot-cleanup).
+- *Longhorn backups* (`LonghornVolumeBackupStale`): an attached volume whose last backup is >2 days old
+  (>8 days for the weekly `esphome`). Sleeping volumes and volumes that never had a backup (monitoring) are
+  left out, so a new volume whose backups never start is not caught.
+- *CronJobs* (`cronjobs.alerts`): Longhorn `system-backup-daily` without a success for 3 days. `cert-push` has its
+  own staleness rules. The stock `KubeJobFailed` is disabled: it kept firing on old failed Jobs.
+- *ArgoCD* (`ArgoAppUnhealthy`): an app OutOfSync/Unknown or Degraded for 2h. Project `tests` is excluded,
+  as is Degraded on `cert-push` (it mirrors the last Job).
 - *Postgres* (`postgres.alerts`, CNPG metrics via `templates/cnpg-podmonitor.yaml`): a transaction open
   for >1h on any CNPG cluster. Dashboard: "CloudNativePG".
 - *UPS* (`nut.alerts`): unchanged.
@@ -202,13 +209,13 @@ and is used by both Alertmanager and Grafana provisioning.
   makes Alertmanager keep each alert alive for ~20 min without a refresh, so firing alerts are not
   resolved-and-refired (which would repost every critical). `forOutageTolerance: 1h` restores `for:`
   timers, so a restart does not delay or reset pending alerts either.
-- *Alertmanager restart*: 2 replicas with a persistent notification log, so it does not re-notify what it
+- *Alertmanager restart*: 1 replica with a persistent notification log, so it does not re-notify what it
   already sent. Warnings additionally never post "resolved", so a flap inside their 24 h repeat window is
   silent.
 - Rules that must tolerate missing data (`absent()`, `up == 0`) always carry a `for:` ≥ 10 min.
 
-**Not covered yet** (no metrics are scraped today): Vault sealed, ArgoCD app health, CloudNativePG
-replication/backup. Enable their ServiceMonitors first, then add rules next to the existing groups.
+**Not covered yet:** Vault sealed (no metrics scraped; enable its ServiceMonitor first) and CloudNativePG
+replication/backup (CNPG metrics are scraped, but there are no rules for these).
 There is also no dead-man's-switch: Watchdog is dropped, so if Alertmanager itself dies nothing
 tells you — wiring Watchdog to an external heartbeat service (healthchecks.io style) is the fix.
 
