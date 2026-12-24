@@ -125,7 +125,7 @@ primary:
   #
   # Reachable over IPv6 at fd4f:64d9:fcab:30:53:ff:fe00:1 — a ULA, and the address UniFi
   # advertises as an RA DNS server. The ISP-delegated GUA is deliberately NOT used for
-  # this: when the delegation last rotated (2a02:a03f:f412:d6xx -> 2a02:a03f:e41f:60xx),
+  # this: when the delegation last rotated,
   # UniFi kept advertising the old GUA, so every dual-stack client burned a DNS timeout
   # per lookup before falling back to IPv4. That is what made Home Assistant
   # intermittently unreachable in browsers and the companion app.
