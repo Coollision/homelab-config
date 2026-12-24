@@ -87,7 +87,7 @@ func operatorDeployment() *appsv1.Deployment {
 func newReconciler(t *testing.T, cfg *config.Config, objs ...client.Object) (*Reconciler, client.Client) {
 	t.Helper()
 	s := newScheme()
-	c := fake.NewClientBuilder().WithScheme(s).WithRESTMapper(newMapper(s)).WithObjects(objs...).Build()
+	c := fake.NewClientBuilder().WithScheme(s).WithRESTMapper(meta.ToRESTMapperWithContext(newMapper(s))).WithObjects(objs...).Build()
 	return &Reconciler{
 		Reader: c, Writer: c, Metrics: NewMetrics(nil), VolumeGVK: volGVK,
 		Opts: Options{Config: cfg, OwnerDeployment: "smb-operator"},
