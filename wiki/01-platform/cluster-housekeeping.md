@@ -11,9 +11,11 @@ chart) behind basic auth. Until 2026-12 it ran the `fardjad/keel` fork, chosen i
 because upstream had no arm64 image; upstream has been multi-arch since 0.22 and the fork is
 unmaintained. Its ClusterRole has no `secrets` rule: registry credentials come from the
 `keel-pull-secrets` environment variable. It's the mechanism behind any chart using a
-`latest`/floating image tag with a `keel:` policy block (the self-built apps and
-mobileraker-companion) — those get force-updated on a schedule rather than waiting for a
-Renovate PR. Apps with version tags (e.g. Tautulli) belong to Renovate instead.
+`latest`/floating image tag with a `keel:` policy block (the self-built apps,
+mobileraker-companion and Tautulli) — those get force-updated on a schedule rather than waiting
+for a Renovate PR. Tautulli stays here on purpose: `linuxserver/tautulli` carries legacy numeric
+tags (`114`-`133`, `2021.12.16`) that sort above `2.x`, so a pinned version makes Renovate propose
+bogus major updates.
 
 The Helm provider is off (ArgoCD deploys everything) and the default poll is every 5 minutes.
 

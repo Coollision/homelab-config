@@ -1,8 +1,10 @@
 statefulset:
   image:
     repository: linuxserver/tautulli
-    tag: "2.19.2"
-    imagePullPolicy: IfNotPresent
+    # Stays on latest + Keel: linuxserver/tautulli also carries legacy numeric tags (114-133, 2021.12.16)
+    # that sort above 2.x, so Renovate would keep proposing bogus major updates for a pinned version.
+    tag: latest
+    imagePullPolicy: Always
   ports:
     web: 8181
 resources:
@@ -40,6 +42,10 @@ probes:
     initialDelaySeconds: 30
     periodSeconds: 10
 
+
+keel:
+  policy: force
+  pollSchedule: "@midnight"
 
 # Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
 priorityClassName: homelab-low
