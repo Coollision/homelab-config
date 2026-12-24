@@ -9,7 +9,7 @@ fullnameOverride: cleanuparr
 statefulset:
   image:
     repository: ghcr.io/cleanuparr/cleanuparr
-    tag: 2.11.3
+    tag: 2.11.5
   ports:
     web: 11011
 
