@@ -9,5 +9,5 @@ maintainers:
 dependencies:
   - name: traefik
     alias: traefik
-    version: 43.3.1
+    version: 43.4.0
     repository: https://traefik.github.io/charts
