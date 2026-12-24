@@ -89,7 +89,8 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
    `vault kv get -mount=kv -field=patterns shared/identifier-patterns | vault kv put -mount=kv claude-session/identifier-patterns patterns=-`
 6. Optional, n8n MCP: in n8n enable Settings > Instance-level MCP, create an API key there and make the workflows
    available in MCP. Store the key without it landing in shell history:
-   `vault kv patch -mount=kv claude-session/env N8N_MCP_TOKEN=-` (paste, then Ctrl-D). New sessions then get an `n8n`
+   `read -rs T; printf %s "$T" | vault kv patch -mount=kv claude-session/env N8N_MCP_TOKEN=-; unset T`
+   (paste, then Enter; no trailing newline ends up in the key). A new key in n8n revokes the previous one. New sessions then get an `n8n`
    MCP server; without the key it is left out.
 7. Dispatch a session: `claude -p --environment <environment id> "<prompt>"` from inside the repo checkout.
 
