@@ -40,6 +40,8 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `automountServiceAccountToken` | bool | `false` | Pods get no API token unless this is true. |
 | `keel` | map | none | `{policy, pollSchedule}`: Keel auto-update annotations (`pollSchedule` default `@hourly`; `policy: force` also adds `keel.sh/match-tag`). |
 | `affinity` | map | none | `node`, `pod`, `podAnti`, each `{required, preferred}`; see below. |
+| `priorityClassName` | string | unset (priority 0) | Scheduling tier: `homelab-critical` or `homelab-low` (defined in `system/kube-system/node-feature-discovery-descheduler`). Changing it restarts the pod. See `wiki/01-platform/cluster-housekeeping.md`. |
+| `avoidSlowNodes` | bool | false | Preferred (soft) node affinity against `type=rpi` nodes, added to `affinity.node.preferred`. |
 | `multusAutoNodeAffinity` | bool | true | Set `false` to stop deriving a `vlanN-trunk` node label requirement from `multusNetworks`. |
 | `nameOverride` / `fullnameOverride` | string | unset | Override chart name / full resource name. |
 | `syncWave` | int/string | unset | ArgoCD sync-wave on most generated objects. |

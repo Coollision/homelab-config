@@ -79,6 +79,27 @@ Verified 2026-11-20: 0 evictions in 24 h and no overutilized node (before the fi
 **Accepted risks:** single-instance StatefulSets (Mosquitto, Vault) may restart on a rare eviction, and
 `maxNoOfPodsToEvictPerNamespace` stays at 6.
 
+The descheduler runs every 10 minutes (was 2): it acts on a single metrics sample, so short build spikes
+caused evictions.
+
+### Scheduling tiers
+
+| Tier | `priorityClassName` | Apps |
+|---|---|---|
+| critical (1000) | `homelab-critical` | Home Assistant, Mosquitto, Zigbee2MQTT, Matter server, Thread border router, Technitium, Vault, `smarthome-db-pg` |
+| default (0) | none | everything else |
+| low (-10) | `homelab-low` | arr-stack apps, echo |
+| runners (-100) | `claude-session` | Claude session jobs (defined outside this chart) |
+
+- Within one overloaded node the descheduler evicts lowest priority first, then BestEffort, Burstable,
+  Guaranteed. There is no ordering across nodes, and a critical pod is still evicted when nothing lower is
+  evictable (too young, does not fit elsewhere, PDB).
+- Both classes have `preemptionPolicy: Never`, so their pods never preempt others. Pods of priority 0 can
+  preempt `homelab-low` pods when they fit on no node.
+- Traefik and CoreDNS are `system-cluster-critical`: never descheduled. CNPG primaries are held by their PDB.
+- `avoidSlowNodes: true` (shared-lib; the CNPG clusters use `spec.affinity.nodeAffinity`) is a soft
+  preference against `type=rpi` nodes. It only acts when a pod is scheduled and does not move running pods.
+
 ## Sablier — scale-to-zero for idle apps
 
 `system/kube-system/sablier` + a Traefik plugin (present in both Traefik instances) scale

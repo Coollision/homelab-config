@@ -109,7 +109,15 @@ affinity:
   {{- end -}}
 {{- end -}}
 
-{{- if or $affinity (gt (len $autoNodeMatchExpressions) 0) }}
+{{- /* avoidSlowNodes: soft preference against the Raspberry Pi nodes (node label type=rpi, set from the
+       Ansible inventory). Appended to the app's own preferred terms. It never blocks scheduling. */ -}}
+{{- if .Values.avoidSlowNodes -}}
+  {{- $nodeAffinity = deepCopy $nodeAffinity -}}
+  {{- $term := dict "weight" 100 "matchExpressions" (list (dict "key" "type" "operator" "NotIn" "values" (list "rpi"))) -}}
+  {{- $_ := set $nodeAffinity "preferred" (append ($nodeAffinity.preferred | default list) $term) -}}
+{{- end -}}
+
+{{- if or $affinity $nodeAffinity (gt (len $autoNodeMatchExpressions) 0) }}
 affinity:
   {{- if or $nodeAffinity (gt (len $autoNodeMatchExpressions) 0) }}
   nodeAffinity:

@@ -1,0 +1,21 @@
+# Scheduling tiers. The descheduler (and kubelet node-pressure eviction) picks lower priority first; apps
+# without a class are the middle tier (0). claude-session (-100, tests branch) stays below homelab-low.
+# preemptionPolicy Never: pods of these classes never preempt others. It does NOT protect homelab-low
+# pods from being preempted by a pending pod of priority 0 or higher. `value` is immutable.
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-critical
+value: 1000
+globalDefault: false
+preemptionPolicy: Never
+description: "Smart home core, DNS, Vault, HA database: descheduled only as a last resort."
+---
+apiVersion: scheduling.k8s.io/v1
+kind: PriorityClass
+metadata:
+  name: homelab-low
+value: -10
+globalDefault: false
+preemptionPolicy: Never
+description: "Media and test apps: descheduled and evicted first."
