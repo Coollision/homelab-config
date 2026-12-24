@@ -2,78 +2,131 @@
 
 [← Back to Home](../Home.md) · **[One-page plan](ups-shutdown-overview.md)** · Related: [Power / NUT](../01-platform/power-nut.md) · [k3s tuning](k3s-tuning.md) (kubelet graceful shutdown) · [Storage](../01-platform/storage.md) · [Databases](../01-platform/databases.md)
 
-> **Status (2026-11-18): current plan = "Layer A only"** ([§0](#0-current-plan-layer-a-only-2026-11-18)), built against the
-> existing APC. The full design below (Layer B orchestrator, shed groups, PoE, recovery phases; §1–§10) is **paused** until
-> the UPS is replaced: the battery measured past end-of-life (~18 min real runtime, §2d R11) and no NUT-compatible
-> replacement is buyable yet. The §2c/§2d decisions stay valid as input for that redesign. 2026-11-20: manual clean
-> shutdown by the owner. Hard requirement unchanged: **a power outage must never cost data.** Replaces the scratch plan
-> and the sketch in `system/nut/disabled-automation/`. Delete this page once implemented and move the result into
+> **Status (2026-12-24): proposal, waiting for approval. Nothing is built** (live: kubelet shutdown grace `0s` on all four
+> nodes, CNPG `smartShutdownTimeout` at the default 180, no NUT client in ansible). The proposal is [§0](#0-current-plan-layer-a-only-2026-11-18):
+> "Layer A" on the existing APC, not waiting for a new UPS. §1–§10 are the **paused** full design (orchestrator, shed groups,
+> PoE), kept as input for after a UPS swap; their dates and pod placement are from November. Hard requirement unchanged:
+> **a power outage must never cost data.** Delete this page once implemented and move the result into
 > [Power / NUT](../01-platform/power-nut.md).
 
 ## 0. Current plan: Layer A only (2026-11-18)
 
-Goal: when the UPS has been on battery long enough that it might give up, every host shuts down cleanly by itself. No
-orchestrator, nothing changed in git or the cluster, so recovery is simply "power returns, hosts boot, everything starts
-as usual".
+*Updated 2026-12-24.* When the UPS has been on battery too long, every host shuts itself down cleanly. No orchestrator,
+no scaling or draining during the outage, so recovery is "power returns, hosts boot, everything starts as usual".
 
-**Trigger (NUT primary in the `nut` pod):**
+**Do not plan on the runtime NUT reports.** It says ~37 min, but the discharge test of 2026-11-17 measured **~18 min**
+real runtime, with charge % and runtime badly optimistic below ~70 % (§2d R11). No on-battery event since 2026-11-20
+(as far as Prometheus retention reaches), and no new measurement.
 
-- `upssched`: **8 min on battery → FSD** (`upsmon -c fsd`). A plain timer, because the UPS's charge % and runtime are
-  badly optimistic on this battery (knee after ~13–15 min, empty at ~18 min; §2d R11). Mains back before 8 min cancels
-  the timer. Verify the image ships `upssched`.
-- Backstop: the UPS's own LB flag (leave `battery.*.low` as is; the timer is the real trigger).
-- `DEADTIME 120` in a mounted `upsmon.conf`: the ~20 s driver wedge at every switch to battery (seen in the 2026-11-17
-  tests) and the hourly stall never cause FSD. `SHUTDOWNCMD` stays a no-op (it would only stop the pod).
+### 0.1 Sequence and thresholds
 
-**Hosts:**
-
-| Host | Mechanism |
+| On battery | What happens |
 |---|---|
-| 4 k3s nodes | `nut-client` / `upsmon` secondary (`monuser`, `DEADTIME 120`) → on FSD a normal `poweroff` (ansible `node_common`) |
-| kubelet (all nodes) | graceful node shutdown by **existing** pod priority, no app labels needed (table below); logind `InhibitDelayMaxSec` ≥ 210 s; post-check `systemd-inhibit --list` shows the kubelet delay lock |
-| NAS | already a NUT secondary of the cluster's UPS server: re-enable UPS support in DSM (it was off for the tests); FSD → DSM safe mode (~2–3 min) |
-| CNPG (`smarthome-db-pg`, `service-db-pg`) | `smartShutdownTimeout: 30` in git (R2), so Postgres stops cleanly inside step 1 |
+| 0 | `UpsOnBattery` (after 3 min) tells Slack, if the internet path is still up. Back on mains before 8 min: nothing else happens |
+| **8 min** | `upssched` timer in the `nut` pod runs `upsmon -c fsd`. NAS starts DSM safe mode (~3 min) |
+| 8 min | Pi and VM worker start shutting down (`FINALDELAY 5`) |
+| 8 min + 45 s | UPS node (`FINALDELAY 45`) |
+| 8 min + 90 s | control-plane mini, last (`FINALDELAY 90`) |
+| ≤ 13–14 min | everything off (worst case); network gear runs on until the UPS is flat |
 
-| Step | Pods (by live priority) | Waits up to |
+On each node the kubelet stops pods in two steps, by the priority they already have:
+
+| Step | Pods | Waits up to |
 |---|---|---|
-| 1 | priority 0: all apps **and** the databases | 150 s |
-| 2 | ≥ 1 000 000 000: Longhorn (`longhorn-critical`) and `system-*-critical` | 60 s |
+| 1 | priority below 1 000 000 000: all apps, CNPG, Vault, DNS, the `nut` pod | 150 s |
+| 2 | Longhorn (`longhorn-critical`) and `system-*-critical` | 60 s |
 
-Storage outlives the databases on the same node; across nodes the order is best effort (accepted, §2d R1). Kubelet
-config via the k3s kubelet config drop-in or `kubelet-arg` (`shutdownGracePeriodByPodPriority`); work out what k3s
-v1.36 supports first ([k3s tuning](k3s-tuning.md) §2) and re-check `KillMode`.
+- **Nothing is scaled down first.** CNPG only needs `smartShutdownTimeout: 30` in git (R2) to checkpoint well inside step 1.
+- **Stagger (new, please approve):** the kubelet only orders pods *per node* (R1). `smarthome-db-pg` now runs on the Pi,
+  which holds no Longhorn replicas, so its replicas must outlive its checkpoint: the two minis start later. It also keeps
+  the API server up while the workers stop. Side effect to watch in T2: controllers may recreate stopped pods on a node
+  that is still up, to be stopped again there.
+- **Alerting:** nothing is kept up for it. The Slack message goes out at ~3 min, five minutes before FSD.
+- **Backstop** if the timer fails: the UPS low-battery flag. At its current values (10 % / 120 s) it fires far too late, so
+  set `ignorelb` + `override.battery.charge.low = 70` (≈ 13 min on the worn battery). This also covers a second outage on a
+  half-charged battery. To prove first (T0).
+- `DEADTIME 120` on the pod and the nodes, so the hourly ~20 s driver stall never counts. `SHUTDOWNCMD` in the pod stays
+  harmless (it only affects the pod).
 
-**Timing:** FSD at 8 min on battery → nodes off after ~3.5–4 min (NAS ~3 min in parallel) → all off at ~12 min, ~5 min
-before the measured empty point. The network gear keeps running until the UPS is flat (accepted, R6).
+### 0.2 Mechanism
 
-**Remaining gap (accepted):** mains returns after the hosts are off but before the UPS runs flat → AC never drops, so
-BIOS "always on" does not trigger and the hosts stay off; power them on by hand (buttons, or WoL for the minis and NAS).
-Closing it needs the UPS power-cycle command (Test 0 b/c, deferred).
+| Option | Verdict |
+|---|---|
+| **NUT `upsmon` secondary on each node (ansible) + kubelet graceful shutdown; DSM's own NUT client for the NAS** | **Recommended** (unchanged from 2026-11-18). No SSH keys, no API server or orchestrator needed at shutdown time |
+| In-cluster controller/CronJob that drains and powers off over SSH | Rejected for now: drain can evict itself, needs root SSH to all hosts, more code than an ~18 min battery can pay back (the paused Layer B) |
+| Home Assistant automation | No: HA is one of the things being stopped, and has no NUT integration. None is needed for this plan |
 
-**Not needed for this plan:** Layer B, shed groups and the `ups` → `apc` rename, PoE, WoL orchestration, ArgoCD freeze,
-`original-replicas`, the 4-tier priority classes.
+Pieces to build:
 
-**Build and test (each drain/restart/poweroff needs the owner's OK at that moment):**
+| Where | Change |
+|---|---|
+| `system/nut/nut` | mounted `upsmon.conf` (`DEADTIME 120`, `NOTIFYCMD` → `upssched`) and `upssched.conf`; `ups.conf` `ignorelb` + override; check the image ships `upssched`. The `upsmon.conf` password must come from Vault, not git |
+| CNPG clusters (both) | `smartShutdownTimeout: 30` |
+| ansible `node_common` | `nut-client` (`upsmon` secondary, user `monuser`, server IP from the inventory), `FINALDELAY` per host, a `dry_run` variable that makes `SHUTDOWNCMD` only log |
+| ansible `k3s_pre` | `shutdownGracePeriodByPodPriority` in a kubelet config drop-in (it has no `kubelet-arg` flag; confirm the k3s drop-in directory on one node) |
+| ansible `node_common` | logind `InhibitDelayMaxSec` ≥ 210 s; post-check `systemd-inhibit --list` shows the kubelet delay lock |
 
-1. NUT pod: `upssched` timer + mounted `upsmon.conf` (`DEADTIME 120`), CNPG `smartShutdownTimeout: 30`; validate charts.
-2. Ansible: NUT client, logind drop-in, kubelet shutdown config; apply **one node at a time** with the existing drain
-   pattern.
-3. Test on one drained node: simulated FSD with mains on → node powers off, pods stopped in the two steps (logs).
-4. Full test with the smart plug feeding the UPS (`switch.bureau_plug_servers`, as in the 2026-11-17 discharge test): pull
-   mains, watch FSD at 8 min, every host down cleanly, then restore mains and power on; check Longhorn and CNPG are clean.
-5. Move the result into [Power / NUT](../01-platform/power-nut.md).
+Pods on the UPS node (the `nut` pod, DNS there, the MetalLB speaker) stop in step 1. That is fine because the other hosts
+have already read FSD by then, and an unreachable UPS server whose last state was "on battery" also makes `upsmon` shut
+down. T2 checks both.
+
+### 0.3 Power return
+
+| Point | State / action |
+|---|---|
+| Minis, NAS | BIOS / DSM "always on" reported set on 2026-11-17 (R3), **not yet live-tested** |
+| VM worker | needs VMM autostart on the NAS; it was disabled on 2026-11-07, current state unknown |
+| Pi | boots when AC returns |
+| k3s, Longhorn | start on their own; expect replica rebuilds if a node is late |
+| Vault | the in-pod `unsealer` sidecar unseals from its Secret, unattended |
+| DNS, images | critical pods use cached images, so Technitium starts without internet (R12) |
+| NAS slower than the minis | NAS-mounting pods wait or retry until the share is back; check them in T3 |
+| ArgoCD | needs GitHub and Vault to render; running apps do not wait for it |
+| Leftovers | delete `Failed` pods with reason `NodeShutdown`/`Terminated` (R13) |
+
+**Accepted gap:** if mains returns after the hosts are off but before the UPS is flat, AC never drops and the hosts stay
+off. The network now carries little load, so this window can be long. Power them on by hand (buttons or WoL; the Pi needs a
+replug). Closing it needs a tested UPS power-cycle command or an on-site WoL node: both deferred.
+
+### 0.4 Build and test
+
+Effort is hands-on time for a session plus you; every restart or poweroff needs your OK at that moment.
+
+| Step | What | Effort | You present? |
+|---|---|---|---|
+| B1 | NUT pod + CNPG changes, render and validate. Restarts `nut` and both DBs | 1 h | no |
+| B2 | Ansible role and kubelet config, `--check` only | 1–2 h | no |
+| T0 | On mains, **DSM UPS support unticked**: timer fires and cancels (throwaway client that only logs), LB flips at the override. Restart the `nut` pod to clear FSD | 1 h | yes (DSM) |
+| B3 | Apply to nodes one at a time (drain, k3s restart, verify inhibitor lock), `dry_run: true` everywhere | 1–1.5 h | reachable |
+| T1 | Dry run: FSD with mains on, DSM still unticked; every node logs "would shut down" in the planned order | 30 min | reachable |
+| T2 | `dry_run: false` on the VM worker only, **not drained**: local `upsmon -c fsd` (verify it stays local). Check step order in the logs, volumes healthy; start it again from DSM | 45 min | reachable |
+| T3 | Minis, one at a time: poweroff, unplug, replug, boots by itself; same once for WoL | 45 min | **yes, at the rack** |
+| T4 | `dry_run: false` everywhere, DSM ticked again, switch off the smart plug feeding the UPS; watch 8 min FSD, all off, then restore power and power on | 1.5 h | **yes, at the rack** |
+| B4 | Move the result into [Power / NUT](../01-platform/power-nut.md) | 30 min | no |
+
+T4 cuts DNS, internet services and Home Assistant. Home Assistant cannot switch the plug back on once it is down: use the
+button on the plug. Stop the test by restoring the plug if the battery drops below 22.0 V before the hosts are off.
+
+### 0.5 Open decisions
+
+| # | Decision | Recommended |
+|---|---|---|
+| 1 | Build Layer A now, or wait for a new UPS? | **Now.** It is small, and nearly all of it carries over to another UPS (only the timer and `ups.conf` change) |
+| 2 | Timer length | **8 min**; lower to 7 if T4 leaves less than 4 min margin before ~18 min |
+| 3 | LB backstop at 70 % (changes "leave `battery.*.low` as is") | **Yes**, if T0 proves it |
+| 4 | Stagger with `FINALDELAY` | **Yes**; drop it if T2/T4 show recreated pods causing trouble |
+| 5 | NAS shuts down at the same moment as the rest | **Yes** (DSM native). Its VM may be cut off by DSM safe mode: read VMM's guest shutdown timeout first (R4) |
+| 6 | Close the "mains back too early" gap | **Not now**; revisit with the new UPS |
+| 7 | Full rack test (T4) on an ageing battery | **Yes**, once, on a quiet daytime slot: it is the only proof |
 
 ### UPS replacement status
 
-- The APC's battery (APCRBC176, 24 V 7.0 Ah) is at ~35–50 % of new capacity (validated against the CSB datasheet, §2d
-  R11). The BX manual says it is not user-replaceable (Schneider: live parts; DIY is possible with precautions). The
-  owner decided **not** to buy a bridge (new blocks or cartridge).
-- **Waiting for the EcoFlow River 520 Gen4** (512 Wh, 500 W, ~139 × 177 × 229 mm, ≈ 3 h here, EU expected Q1 2027): buy
-  only once a review confirms a USB data port with NUT support, and that 229 mm is not its height (rack slot: ≤ 190 mm
-  high, ≤ 390 mm deep, may be a bit wider than 140 mm). The River 3 Plus (NUT-proven, fits) is being phased out and is
-  no longer buyable near €299 in Belgium.
-- On a swap: NFD USB-ID rule for the `nut` pod, `ups.conf` (drop the APC workarounds), the 8 min timer (rerun the
-  smart-plug discharge test), and the exporter `instance` label.
+- The APC's battery (APCRBC176, 24 V 7.0 Ah) was at ~35–50 % of new capacity on 2026-11-17 (§2d R11). The BX manual says it
+  is not user-replaceable. The owner decided **not** to buy a bridge (new blocks or cartridge).
+- **Waiting for the EcoFlow River 520 Gen4** (as noted 2026-11-18: 512 Wh, 500 W, EU expected Q1 2027): buy only once a
+  review confirms a USB data port with NUT support, and that it fits the rack slot (≤ 190 mm high, ≤ 390 mm deep).
+- On a swap: NFD USB-ID rule for the `nut` pod, `ups.conf` (drop the APC workarounds), the timer (rerun the smart-plug
+  discharge test), and the exporter `instance` label.
 
 ## 1. What the shedding actually buys (read this first)
 
@@ -162,7 +215,7 @@ conflicts with the rest of the page, this section wins** (the body is updated as
 | 12 | `original-replicas` can be overwritten with 0; ArgoCD/Sablier outside the mechanism | **Write-once** (only if absent and > 0), covers ArgoCD controllers and Sablier, cleared when recovery completes. |
 | 13 | Dry-run gaps (agent dies mid-test, internet drops at the cycle, DNS) | Agent runs both tests **with safeguards**: dead-man alert, phone hotspot, kubeconfig by IP, plug read locally, runbook says "poll until the API answers" after the cycle. The UPS bench test becomes **Test 0** and runs first. |
 | 14 | Powering off the VM relocates pods and starts Longhorn rebuilds | Follow the existing ansible pattern (Longhorn-healthy gate, cordon, `drain --ignore-daemonsets --delete-emptydir-data --disable-eviction`, CNPG PVC reuse). **No** Longhorn scheduling pause; a rebuild after 300 s is accepted and measured in Test 1. |
-| 15 | Other controllers keep acting while ArgoCD is frozen | **Label-driven freeze**: `power.homelab/shed=freeze` (Deployments/StatefulSets scaled to 0, CronJobs `suspend: true`), covering ArgoCD, Sablier, Keel, descheduler, Reloader. Verify the Longhorn `allow-recurring-job-while-volume-detached` setting once. |
+| 15 | Other controllers keep acting while ArgoCD is frozen | **Label-driven freeze**: `power.homelab/shed=freeze` (Deployments/StatefulSets scaled to 0, CronJobs `suspend: true`), covering ArgoCD, Sablier, Keel, descheduler, Reloader. The Longhorn `allow-recurring-job-while-volume-detached` setting is ON since 2026-12-24 (backups of scale-to-zero volumes), so the freeze must also suspend the Longhorn recurring-job CronJobs. |
 | 16 | Label contract and CI guard miss charts outside shared-lib, `system/`, inline NAS volumes | Guard runs on **rendered manifests across `system/` and `workload/`**; NAS detection includes inline `nfs`/CIFS volumes; non-mount NAS dependencies (DNS container, image mirror, Longhorn backup target) documented. Non-shared-lib charts get the label via their own values or a kustomize patch. |
 | 17 | Watt arithmetic in §1 is off (89 − 23 = 66, floor adds to 64, "3 minis" is 2 + Pi) | Correct the table; mark §1 order-of-magnitude until the discharge test (the 31 W UPS self-draw was measured on mains). |
 | 18 | `KillMode` facts contradict [k3s tuning](k3s-tuning.md); kubelet inhibitor lock needs `InhibitDelayMaxSec` ≥ grace *at kubelet start* | Re-check `KillMode`; ansible post-check that `systemd-inhibit --list` shows the kubelet delay lock with the right duration on all four nodes. |
@@ -360,8 +413,8 @@ At runtime the orchestrator:
    ArgoCD controllers and Sablier, cleared when recovery completes (extra live annotations are ignored by ArgoCD's diff).
 3. Scales to 0 (CronJobs: `suspend: true`), waits for pods gone **and** Longhorn volumes detached, then continues.
 4. Freezes everything labelled `freeze` first, so nothing wakes or reverts the shed mid-outage: ArgoCD controller +
-   applicationset-controller, Sablier, Keel, descheduler, Reloader. Also verify once that Longhorn's
-   `allow-recurring-job-while-volume-detached` is off.
+   applicationset-controller, Sablier, Keel, descheduler, Reloader. Longhorn's
+   `allow-recurring-job-while-volume-detached` has been ON since 2026-12-24, so also suspend the Longhorn recurring-job CronJobs during an outage.
 
 App-specific notes (the tier table itself lives in the one-page plan):
 

@@ -8,11 +8,12 @@
 
 ## Worth exploring
 
-- [ ] **Restrict `kubernetes-mcp-server` access**: let only the internal Traefik reach it (NetworkPolicy or auth on the
-      Service). It is also used from the laptop, so keep that path working.
+- [x] **Restrict `kubernetes-mcp-server` access**: done 2026-12-24, a NetworkPolicy lets only the internal Traefik
+      reach the pod. The laptop keeps working: it goes through the ingress.
 - [ ] **Backup restore drill**: a scheduled job that restores a CNPG database and a Longhorn volume into a scratch
       namespace and checks the data. No restore has ever been tested (only the disabled `dr-test` chart exists), and
       CNPG has no WAL or logical backups, only Longhorn volume backups to the NAS.
+      2026-12-24: not now, stays open.
 - [ ] **UniFi Poller → Grafana**: network, client and WAN metrics next to the cluster dashboards.
       Related, decided 2026-11-28: a **Grafana dashboard from the UniFi syslog in Loki** is welcome (events: roaming and
       auth per AP, firewall blocks per rule, link changes, gateway memory), but **no new alerts** from it (see the alert
@@ -59,6 +60,11 @@
       deprecated config keys and the polling mode, remove the unused reclaimer webhook value, and decide whether the
       reclaimer should ever keep the claim name instead of clearing the whole `claimRef` (needs a check that nothing
       relies on another PVC picking up a released PV).
+
+- [ ] **IP allowlist on the aws-tunnels database routes** (noted 2026-12-24): add a `MiddlewareTCP` allowlist to the
+      three `IngressRouteTCP`s (dev, preprod, prod; see [AWS proxies](../04-apps/aws-proxies.md)), which have no
+      middleware today. Leave for now, fix when I feel like it. The routes are not in this branch's charts (the
+      operator manages them), so check where the middleware has to be set.
 
 ## Waiting on hardware
 
