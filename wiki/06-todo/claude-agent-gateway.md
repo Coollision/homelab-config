@@ -128,7 +128,7 @@ MCP servers over HTTP. Fixes stay GitOps-only: a PR from `claude/**`, merged by 
 | Topic | Decision |
 |---|---|
 | Cluster reads | A **second** kubernetes-mcp-server in the `claude` namespace. Not the existing one: that is bound to cluster-admin and protected only by Traefik basic auth, and it scales to zero with Sablier. The new one is always on (a ClusterIP caller never wakes Sablier), ClusterIP only, its ServiceAccount bound to the built-in `view` ClusterRole (the chart's `rbac.extraClusterRoleBindings` with an external roleRef; no secrets, no exec, but it does include configmaps and pod logs), config `read_only = true` and `disable_destructive = true` (upstream keys, *verify against the pinned version*). |
-| Existing cluster-admin instance | Its ClusterIP has no auth and its namespace has no NetworkPolicy, so any pod can reach it while it is awake. Never allow egress from `claude` towards it; fix its ingress separately. |
+| Existing cluster-admin instance | Its ClusterIP has no auth; since 2026-12-24 a NetworkPolicy allows only the internal Traefik to reach the pod. Still never allow egress from `claude` towards it. |
 | Loki | `scripts/loki-logs.sh` reaches the Loki Service in `monitoring` (port 3100, tenant header, no auth), and direct access also allows **push**. Options: Grafana MCP with a Viewer service account, a small GET-only proxy, or accept the push risk. Decide in v1; logs can contain secrets. |
 | Home Assistant | HA runs in-cluster. ha-mcp is not OAuth-only by nature: the existing instance *chooses* the OAuth variant and is Sablier-scaled. Add a **second ha-mcp instance**: always on, ClusterIP only, its own pod (so the token is not in the agent's environment), a static long-lived token of a **non-admin HA user**. A non-admin user does **not** make it read-only (it can still call services on every entity, locks and alarm included), so read-only comes from managed rules: allow only the get, search and list tools; deny `ha_call_service`, `ha_bulk_control`, `ha_config_set_*`, `ha_config_remove_*`, `ha_set_*`, `ha_remove_*`, `ha_restart`, `ha_manage_*`. The static-HTTP start command of ha-mcp is *unverified*: check the image. Writes are a later, deliberate step. |
 | MCP config in the pod | `/etc/claude-code/managed-mcp.json` from a read-only ConfigMap (no approval prompt, unlike a project `.mcp.json`), plus `allowManagedMcpServersOnly: true` with `allowedMcpServers`, and `disableClaudeAiConnectors: true`. Permission rules match `mcp__<server>__<tool>` and `mcp__<server>__*`; globs only work after the literal server prefix, so prefer explicit allowed tool names over a deny list. |
@@ -336,8 +336,7 @@ client needs them.
       ha-mcp; check `claude doctor` for console-managed settings overriding the ConfigMap.
 - [ ] **Baby Buddy `extract`:** test structured output with `tools: []`; compare text-only against native PDF on past
       reports; change the n8n parser.
-- [ ] **Existing cluster-admin kubernetes-mcp-server:** its ClusterIP has no auth and no NetworkPolicy; add an ingress
-      policy (separate from this plan).
+- [x] **Existing cluster-admin kubernetes-mcp-server:** ingress NetworkPolicy added 2026-12-24 (internal Traefik only).
 - [ ] **Per-profile daily quota numbers** for the gateway.
 
 ## Build checklist {#build-checklist}
