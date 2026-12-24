@@ -2,10 +2,25 @@
 
 [← Back to Home](../Home.md) · Related: [Storage](../01-platform/storage.md) · [Observability](../01-platform/observability.md)
 
-> **Status (2026-12-16):** found while checking log-surge alerts. Four apps scale to zero with Sablier, and
-> Longhorn skips recurring snapshot/backup jobs for detached volumes
-> (`allow-recurring-job-while-volume-detached=false`). Their last Longhorn backups are weeks to months old.
-> Not fixed yet: it needs a proper design, not a one-line setting flip.
+> **Status (2026-12-24):** recurring backups solved in git with the Longhorn setting
+> `allowRecurringJobWhileVolumeDetached: true` (`system/storage/longhorn`), live once merged and synced.
+> Check after the first nights, then close. Background and open points below.
+
+## Solution {#solution}
+
+- Longhorn attaches a detached volume for `backup-daily`, `backup-weekly` and `snapshot-2h`. `filesystem-trim` and
+  `snapshot-cleanup` still skip detached volumes
+  ([v1.13.1 source](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/app/recurringjob/volume.go),
+  [setting](https://longhorn.io/docs/1.13.1/references/settings/)).
+- A workload that wakes mid-job takes priority: on the same node it shares the attachment, on another node Longhorn
+  interrupts the job
+  ([controller](https://github.com/longhorn/longhorn-manager/blob/v1.13.1/controller/volume_attachment_controller.go)).
+  The upstream docs are more cautious and say the workload waits for the job.
+- A daytime "backup-awake" group was rejected: it only catches a volume that happens to be awake, so it guarantees
+  nothing.
+- `backup-weekly` moved from Sunday 02:00 to 00:30. Running next to `backup-daily`, volume backups timed out
+  waiting to start, the job pods retried the whole run, and some volumes got three dailies in one night.
+- Applies to every detached volume, not only Sablier apps (also e.g. `claude-tools`, which had no backup at all).
 
 ## What is affected {#affected}
 
@@ -22,31 +37,21 @@ time: v1.13.0.
 
 ## Findings from the review (Opus, read-only) {#findings}
 
-- Turning on `allow-recurring-job-while-volume-detached` only affects volumes that are detached at job time (the
-  other ~35 are untouched), but it is a cluster-wide setting.
-- Longhorn then attaches the volume itself. If Sablier wakes the app at the same moment, expect a failed backup
-  or a pod start delayed by seconds to minutes (the pod's attachment takes priority).
-- Unchecked: how the smb-operator reacts to a volume Longhorn attached for a job (possible share mount errors).
-- It conflicts with the UPS shutdown plan, which requires the setting to stay off
-  ([UPS graceful shutdown](ups-graceful-shutdown.md), line ~364).
 - Manual backups carry no recurring-job label, so `retain` never deletes them; remove them by hand later.
 
 ## Left to do {#left-to-do}
 
 - [x] `esphome`: manual backup `manual-backup-esphome-20261216` taken 2026-12-16 (Snapshot + Backup CRs in `storage`, 15.4 GB, Completed). Remove by hand when no longer needed.
-- [ ] **Take a one-off manual backup of `ha-mcp`** (still open: its volume was stuck attaching during the Longhorn 1.13.1 rollout on 2026-12-16, see Findings) and of the others
-      — originally: `esphome` and `ha-mcp` now while they are attached (Longhorn UI: Volume →
-      Create Backup). `vscode-server` and `cloudbeaver-workspace` need waking first (open their URL), or attaching
-      in maintenance mode and detaching afterwards.
 - [ ] **Fix the esphome source of truth:** give the git repo in `/config` a private remote, keep `secrets.yaml` in
       Vault. This protects the one dataset that really matters, independent of Longhorn.
-- [ ] **Decide the recurring approach**, compare:
-      a daytime recurring job group ("backup-awake", e.g. `0 12,20 * * *`, small `retain`) for ha-mcp,
-      vscode-server and cloudbeaver (leave esphome out because of the cache churn);
-      the cluster-wide setting (rejected for now, see above);
-      not scaling these apps to zero; or backing up their contents some other way.
-- [ ] Inspect what is actually on `vscode-server` before deciding how much it deserves.
-- [ ] Check smb-operator behaviour during a Longhorn-triggered attach if the setting is ever enabled.
+- [ ] After the first night (and first Sunday): check `lastBackupAt` of `cloudbeaver-workspace`, `vscode-server`,
+      `ha-mcp`, `bricktracker` (daily) and `esphome` (weekly), and that no `snapshot-2h` / `backup-*` job failed.
+      Check that the SMB share of `esphome` behaves while Longhorn has the volume attached (not tested).
+- [ ] `snapshot-2h` now also attaches sleeping volumes every 2 hours. If that causes failed jobs or slow wake-ups,
+      set `snapshots: false` on the storage entry of `bricktracker`, `cloudbeaver` and `ha-mcp`.
+- [ ] The UPS shutdown plan expects the setting to be off, so volumes stay detached after shedding
+      ([UPS graceful shutdown](ups-graceful-shutdown.md)). Before building it: have the orchestrator suspend the
+      recurring CronJobs (or turn the setting off) during an outage.
 
 ## Related, not fixed: one-off Longhorn error burst {#error-burst}
 

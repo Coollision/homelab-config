@@ -48,6 +48,12 @@ longhorn:
     # Limit concurrent automatic engine upgrades
     concurrentAutomaticEngineUpgradePerNodeLimit: 1
     # Snapshot & backup settings
+    # Scale-to-zero apps leave their volumes detached, and without this the backup
+    # jobs silently skip them (backups went months stale). Longhorn attaches the
+    # volume for snapshot/backup jobs only (trim/cleanup still skip it); a waking
+    # workload takes priority. Also applies to snapshot-2h.
+    # The UPS shutdown plan must account for this (wiki/06-todo).
+    allowRecurringJobWhileVolumeDetached: true
     # fast-check: only checksums new/modified data — catches silent corruption without full scan overhead
     snapshotDataIntegrity: fast-check
     # Enable unmap propagation into snapshot chains (works together with filesystem-trim recurring job)
@@ -162,6 +168,8 @@ recurringJobs:
 
   # Purge orphaned/system snapshots that were never cleaned up.
   # Without this, disk usage grows unbounded over time even with retain limits.
+  # snapshot-delete with retain 0 removes ALL snapshots, including snapshot-2h's,
+  # so 2-hourly history only reaches back to the last 04:30 run.
   snapshotCleanup:
     enabled: true
     name: snapshot-cleanup
@@ -192,7 +200,10 @@ recurringJobs:
   backupWeekly:
     enabled: true
     name: backup-weekly
-    cron: "0 2 * * 0"
+    # Not at 02:00: running next to backup-daily made backups time out waiting to
+    # start; the job pod then retried the whole run, and the extra dailies pushed
+    # older ones out of the retain window.
+    cron: "30 0 * * 0"
     task: backup
     retain: 4
     concurrency: 1
