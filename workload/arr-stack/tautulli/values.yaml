@@ -1,8 +1,8 @@
 statefulset:
   image:
     repository: linuxserver/tautulli
-    tag: latest
-    imagePullPolicy: Always
+    tag: "2.19.2"
+    imagePullPolicy: IfNotPresent
   ports:
     web: 8181
 resources:
@@ -40,10 +40,6 @@ probes:
     initialDelaySeconds: 30
     periodSeconds: 10
 
-
-keel:
-  policy: force
-  pollSchedule: "@midnight"
 
 # Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
 priorityClassName: homelab-low

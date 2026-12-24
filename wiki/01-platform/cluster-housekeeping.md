@@ -6,12 +6,14 @@ Five small controllers that keep the cluster tidy or make it cheaper to run idle
 
 ## Keel — automated image updates
 
-`system/kube-system/keel` runs a community fork image (`fardjad/keel:latest`, not the
-official image — no in-repo explanation why, worth confirming next time it's touched)
-behind basic auth. It's the mechanism behind any chart using a `latest`/floating image
-tag with a `keel:` policy block (e.g. Tautulli in the media stack — see
-[Media stack](../03-media-stack/overview.md)) — those get force-updated on a schedule
-rather than waiting for a Renovate PR.
+`system/kube-system/keel` runs the official image (`ghcr.io/keel-hq/keel`, version from the
+chart) behind basic auth. Until 2026-12 it ran the `fardjad/keel` fork, chosen in 2024 only
+because upstream had no arm64 image; upstream has been multi-arch since 0.22 and the fork is
+unmaintained. Its ClusterRole has no `secrets` rule: registry credentials come from the
+`keel-pull-secrets` environment variable. It's the mechanism behind any chart using a
+`latest`/floating image tag with a `keel:` policy block (the self-built apps and
+mobileraker-companion) — those get force-updated on a schedule rather than waiting for a
+Renovate PR. Apps with version tags (e.g. Tautulli) belong to Renovate instead.
 
 The Helm provider is off (ArgoCD deploys everything) and the default poll is every 5 minutes.
 
