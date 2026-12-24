@@ -36,7 +36,7 @@ spec:
       autovacuum_analyze_scale_factor: "0.05"
   resources:
     requests:
-      cpu: 250m
+      cpu: 100m
       memory: 768Mi             # request ~ real use (anon+shared_buffers ~0.3Gi + hot cache); keeps dashboard/scheduler honest
     limits:
       memory: 1Gi               # stock shared_buffers -> lean; 1Gi is the proven floor

@@ -87,7 +87,7 @@ with one deprecation log line. Full key list and defaults: `API.md`.
   periodic resync. It renders `smb.conf` (ConfigMap `smb-config`), the mount table
   (`smb-mounts`, `mounts.tsv`) and the `smb-server` Deployment + LoadBalancer Service, and
   writes `smb-operator/status` (`active`, `detached`, `pending`, `error`), `share-path` and
-  `last-update` annotations on each PVC, plus Events.
+  `last-update` annotations on each PVC (written only when status or path changes), plus Events.
 - **Mount table, not pod spec.** RWX NFS endpoints never appear in the pod spec. An in-pod
   reconciler mounts them from `mounts.tsv`, polling every `mountReconcileInterval`. This is the
   fix for the [hard-mount trap](../05-operations/known-issues.md#smb-operator-hard-mount-trap).

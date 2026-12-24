@@ -232,9 +232,6 @@ promstack:
         # Limit concurrent queries to prevent memory spikes under load
         - name: "query.max-concurrency"
           value: "150"
-        # Enable native histogram support for efficient storage of distributions
-        - name: "enable-feature"
-          value: "native-histograms"
       # Prometheus-operator managed WAL compression option (instead of CLI arg)
       walCompression: true
       # Keep Prometheus off the Raspberry Pi worker (label type=rpi, set via k3s_node_label):
@@ -261,11 +258,11 @@ promstack:
         failureThreshold: 3
       resources:
         requests:
-          cpu: 300m
-          memory: 1500Mi
+          cpu: 200m
+          memory: 1700Mi
         limits:
           cpu: 1500m
-          memory: 2Gi
+          memory: 2560Mi
       storageSpec:
         volumeClaimTemplate:
           metadata:

@@ -27,7 +27,7 @@ node-feature-discovery:
     #     memory: 40Mi
     config:
       core:
-        sleepInterval: 30s
+        sleepInterval: 5m
         labelSources:
           - "custom"
 

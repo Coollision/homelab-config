@@ -13,6 +13,8 @@ tag with a `keel:` policy block (e.g. Tautulli in the media stack — see
 [Media stack](../03-media-stack/overview.md)) — those get force-updated on a schedule
 rather than waiting for a Renovate PR.
 
+The Helm provider is off (ArgoCD deploys everything) and the default poll is every 5 minutes.
+
 ## kube-fledged — image pre-caching
 
 `system/kube-system/kube-fledged` pre-pulls container images on nodes labelled
