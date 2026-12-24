@@ -349,7 +349,17 @@ func (r *Reconciler) getLonghornVolume(ctx context.Context, name string) map[str
 // Writes
 
 // updatePVCAnnotations writes the smb-operator status annotations; failures are only logged.
+// It writes only when the status or share path changed, so last-update is the time of that change.
+// Writing on every resync made every PVC watcher (ArgoCD among them) react twice a minute.
 func (r *Reconciler) updatePVCAnnotations(ctx context.Context, logger logr.Logger, ns, name, status, sharePath string) {
+	var current corev1.PersistentVolumeClaim
+	if err := r.Reader.Get(ctx, types.NamespacedName{Namespace: ns, Name: name}, &current); err == nil {
+		gotStatus, hasStatus := current.Annotations[render.AnnotPVCStatus]
+		gotPath, hasPath := current.Annotations[render.AnnotPVCSharePath]
+		if hasStatus && hasPath && gotStatus == status && gotPath == sharePath {
+			return
+		}
+	}
 	patch := map[string]any{"metadata": map[string]any{"annotations": map[string]string{
 		render.AnnotPVCStatus:     status,
 		render.AnnotPVCSharePath:  sharePath,
