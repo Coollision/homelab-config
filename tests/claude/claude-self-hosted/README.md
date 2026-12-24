@@ -53,7 +53,7 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 - Sessions are cluster-admin, can `kubectl exec`, restart pods and run `argocd --core`. The goal is fixing problems from
   the road. The boundary is the account gate and the network policy, not RBAC or Vault.
 - Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
-  after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
+  after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`, `N8N_MCP_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
   `identifier-patterns`.
 - Sessions can read, create and change every secret under `kv/`, but not delete or destroy (policy in setup step 4).
   The wrapper revokes its own token; a session can log in again with its ServiceAccount.
@@ -87,7 +87,11 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 
 5. Copy the scan patterns (repeat after they change):
    `vault kv get -mount=kv -field=patterns shared/identifier-patterns | vault kv put -mount=kv claude-session/identifier-patterns patterns=-`
-6. Dispatch a session: `claude -p --environment <environment id> "<prompt>"` from inside the repo checkout.
+6. Optional, n8n MCP: in n8n enable Settings > Instance-level MCP, create an API key there and make the workflows
+   available in MCP. Store the key without it landing in shell history:
+   `vault kv patch -mount=kv claude-session/env N8N_MCP_TOKEN=-` (paste, then Ctrl-D). New sessions then get an `n8n`
+   MCP server; without the key it is left out.
+7. Dispatch a session: `claude -p --environment <environment id> "<prompt>"` from inside the repo checkout.
 
 ## Remove
 

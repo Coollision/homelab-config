@@ -289,9 +289,11 @@ data:
     } > "$cfg/CLAUDE.md"
     umask 077
     jq -n --arg url "$url" --arg h "$hdr" --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
+      --arg nu "${N8N_MCP_URL:-http://n8n-service.smarthome.svc.cluster.local:5678/mcp-server/http}" --arg nt "${N8N_MCP_TOKEN:-}" \
       '{mcpServers:(
          {}
          + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/usr/local/bin/ha-mcp",args:[],env:{HOMEASSISTANT_URL:$hau,HOMEASSISTANT_TOKEN:$hat}}} else {} end)
+         + (if $nt!="" then {"n8n":{type:"http",url:$nu,headers:{Authorization:("Bearer "+$nt)}}} else {} end)
        )}' > "$MCP_FILE"
     extra+=(--mcp-config "$MCP_FILE")
     exec "$CLAUDE_RUNNER_CLAUDE_BIN" "$@" ${extra[@]+"${extra[@]}"}
