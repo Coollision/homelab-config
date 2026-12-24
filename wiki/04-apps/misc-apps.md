@@ -62,6 +62,10 @@ URLs) are still set via environment variables here.
 
 Exposed both internally and externally, as you'd expect for a password manager that also
 needs to serve mobile apps and browser extensions from outside the LAN.
+The admin panel (`/admin`) is the exception: the external route excludes it, so it only
+works from inside the network. The admin token is stored in Vault (`admin-token` in the app's
+secret); `config.json` holds only its Argon2 hash. To rotate it, put a new token in Vault,
+hash it with `/vaultwarden hash`, replace `admin_token` in `config.json` and restart the pod.
 
 ## WordPress — `workload/wordpress`
 
