@@ -168,8 +168,9 @@ recurringJobs:
 
   # Purge orphaned/system snapshots that were never cleaned up.
   # Without this, disk usage grows unbounded over time even with retain limits.
-  # snapshot-delete with retain 0 removes ALL snapshots, including snapshot-2h's,
-  # so 2-hourly history only reaches back to the last 04:30 run.
+  # Task snapshot-cleanup only removes system-generated and removable snapshots. Until 2026-12 this
+  # was snapshot-delete with retain 0, which wiped ALL snapshots nightly, so snapshot-2h never held
+  # more than the current day instead of its 24 (48h).
   snapshotCleanup:
     enabled: true
     name: snapshot-cleanup
@@ -177,7 +178,7 @@ recurringJobs:
     # ran at the same second a fresh snapshot got stuck "not ready" and blocked every
     # snapshot-2h run on that volume for ~24h (see wiki Known Issues).
     cron: "30 4 * * *"
-    task: snapshot-delete
+    task: snapshot-cleanup
     retain: 0
     concurrency: 2
     labels:

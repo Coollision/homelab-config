@@ -20,8 +20,9 @@ the storage node (see [Known Issues → memory topology](../05-operations/known-
 for the consequence of this on the control-plane node). Recurring jobs are declared in the
 chart, not left as upstream defaults: 2-hourly snapshots, daily backups (02:00, 7
 kept), weekly backups (Sunday 00:30, 4 kept), a daily system-backup, a weekly filesystem-trim
-and a daily `snapshot-cleanup` (04:30). The cleanup job deletes **all** snapshots, so although
-`snapshot-2h` is set to retain 24, snapshot history only reaches back to the last 04:30.
+and a daily `snapshot-cleanup` (04:30) that only purges system-generated and removable snapshots.
+`snapshot-2h` retains 24, so snapshot history reaches back 48 hours. (Until 2026-12 the cleanup
+job deleted all snapshots nightly, so history never went past 04:30.)
 
 Scale-to-zero (Sablier) apps leave their volumes detached. `allowRecurringJobWhileVolumeDetached`
 makes Longhorn attach such a volume for its snapshot and backup jobs (trim and cleanup still skip
