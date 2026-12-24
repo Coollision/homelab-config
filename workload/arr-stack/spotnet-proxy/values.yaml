@@ -299,3 +299,6 @@ storage:
     type: configMap
     configMapName: spotnet-proxy
     nameSuffix: app
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

@@ -13,6 +13,14 @@
 
 # ── SHARED DEFAULTS ──────────────────────────────────────────────────────────
 defaults:
+  # Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+  priorityClassName: homelab-critical
+  # TCP connect on the DNS port; generous startup budget for block list loading.
+  probes:
+    preset: slow-start
+    port: dns-tcp
+    startup:
+      failureThreshold: 120
   # No node-label affinity for the macvlans: they sit on the node uplink (native VLAN 30), which every
   # node pins to uplink0, so there is nothing to select on. The library would otherwise derive a
   # `vlan30-trunk` label from the network name (`...-vlan30`) and require it.
