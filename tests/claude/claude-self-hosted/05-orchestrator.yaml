@@ -121,7 +121,7 @@ data:
                 - {name: work-order, mountPath: /etc/claude/work-order, readOnly: true}
                 - {name: ssh, mountPath: /etc/claude/ssh, readOnly: true}
           volumes:
-            - {name: workspace, emptyDir: {sizeLimit: 5Gi}}
+            - {name: workspace, emptyDir: {sizeLimit: 15Gi}}
             - {name: tmp, emptyDir: {}}
             - {name: managed, configMap: {name: claude-session-managed}}
             - {name: scripts, configMap: {name: claude-session-scripts, defaultMode: 0555}}
