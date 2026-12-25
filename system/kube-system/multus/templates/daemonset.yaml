@@ -45,6 +45,19 @@ spec:
             - sh
             - -ec
             - |
+              bin=/host{{ .Values.cni.delegateBinDir }}
+              # Skip the download when this version is already installed. After a power loss
+              # there is no DNS until Multus runs (the cluster DNS pods need it for net1).
+              marker="$bin/.multus-plugins-version"
+              installed=true
+              [ "$(cat "$marker" 2>/dev/null)" = "{{ .Values.pluginsVersion }}" ] || installed=false
+              for p in {{ join " " .Values.cni.extraDelegatePlugins }}; do
+                [ -x "$bin/$p" ] || installed=false
+              done
+              if [ "$installed" = true ]; then
+                echo "CNI plugins {{ .Values.pluginsVersion }} already installed"
+                exit 0
+              fi
               arch=$(uname -m)
               case "$arch" in
                 x86_64) cni_arch=amd64 ;;
@@ -55,9 +68,11 @@ spec:
               wget -O - "https://github.com/containernetworking/plugins/releases/download/{{ .Values.pluginsVersion }}/cni-plugins-linux-${cni_arch}-{{ .Values.pluginsVersion }}.tgz" \
                 | tar -xz -C "$tmpdir"
               {{- range .Values.cni.extraDelegatePlugins }}
-              cp "$tmpdir"/{{ . }} /host{{ $.Values.cni.delegateBinDir }}/{{ . }}
+              cp "$tmpdir"/{{ . }} /host{{ $.Values.cni.delegateBinDir }}/.{{ . }}.tmp
+              mv -f /host{{ $.Values.cni.delegateBinDir }}/.{{ . }}.tmp /host{{ $.Values.cni.delegateBinDir }}/{{ . }}
               {{- end }}
               rm -rf "$tmpdir"
+              echo "{{ .Values.pluginsVersion }}" > "$marker"
           volumeMounts:
             - name: delegate-bin
               mountPath: /host{{ .Values.cni.delegateBinDir }}
@@ -86,8 +101,9 @@ spec:
           volumeMounts:
             - name: cni-conf
               mountPath: /host/etc/cni/net.d
-            - name: delegate-bin
-              mountPath: {{ .Values.cni.delegateBinDir }}
+            - name: k3s-data
+              mountPath: {{ .Values.cni.dataDir }}
+              readOnly: true
             - name: host-root
               mountPath: /hostroot
               mountPropagation: HostToContainer
@@ -150,6 +166,9 @@ spec:
         - name: delegate-bin
           hostPath:
             path: {{ .Values.cni.delegateBinDir }}
+        - name: k3s-data
+          hostPath:
+            path: {{ .Values.cni.dataDir }}
         - name: host-root
           hostPath:
             path: /

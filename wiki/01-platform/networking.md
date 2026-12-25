@@ -40,6 +40,15 @@ VLAN 5 leg to reach Sonos) for concrete users of this pattern, and
 [Known Issues](../05-operations/known-issues.md#multus-dhcphostname-is-a-dead-end) for why
 naming these stubs needs a UniFi alias, not the chart's `dhcpHostname` field.
 
+**Delegate plugins live in `/var/lib/rancher/k3s/data/cni`, never in `data/current/bin`.** An init
+container installs them when a Multus pod starts, and skips the download when this version is
+already there (see [the cold-boot deadlock](../05-operations/known-issues.md#multus-cold-boot-deadlock)). `data/current` points to a new directory after
+every k3s upgrade, so plugins installed there are gone until Multus restarts: running pods keep
+working, but every new MACVLAN pod hangs in `ContainerCreating` with `macvlan: no such file or
+directory`. k3s keeps extra files in `data/cni` across upgrades. The `kube-multus` container
+mounts the whole `data` directory, because the k3s plugins in `data/cni` are absolute symlinks into
+the versioned directory; without that mount no new pod on the node gets a network.
+
 **IPv6 RA tuning is chained automatically.** k3s enables IPv6 forwarding on the node and pods
 inherit it, so the kernel ignores Router Advertisements unless `accept_ra=2`; without that a
 MACVLAN leg never gets its SLAAC address. `_multus.yaml` therefore always chains a `tuning`

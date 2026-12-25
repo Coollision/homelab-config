@@ -317,6 +317,23 @@ overhead you can tune away.
 
 ## Networking / DNS
 
+### Pods come up without `net1` after a full power loss {#multus-cold-boot-deadlock}
+
+**Symptom:** after all hosts boot, DNS, Home Assistant, Matter and other Multus pods have only
+`eth0` (`ip: can't find device 'net1'`), and the Multus pods sit in a failing
+`install-extra-cni-plugins` init container.
+
+**Root cause (stacked):** Multus deletes its generated `00-multus.conf` when it stops
+([upstream #1527](https://github.com/k8snetworkplumbingwg/multus-cni/issues/1527)), so pods
+that start before it is back get the default network only. Its init container downloaded the
+CNI plugins from GitHub on every start, which needs DNS, and the cluster DNS pods need `net1`.
+The NAS resolver container did not start by itself either.
+
+**Fix:** the init container now skips the download when the version is already on the node, and
+the NAS DNS container runs with a restart policy. Recovery if it happens again: get one resolver
+up, wait for the Multus pods, then delete the pods that lack `net1`. The config removal on stop
+is **not** fixed.
+
 ### Multus `dhcpHostname` is a dead end {#multus-dhcphostname-is-a-dead-end}
 
 **Symptom:** you set a hostname on a Multus MACVLAN attachment expecting it to show up on
