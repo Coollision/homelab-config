@@ -18,8 +18,15 @@ means a 3-replica volume puts **exactly one replica per node**, maximizing redun
 also meaning storage load is spread evenly regardless of which node is "supposed to" be
 the storage node (see [Known Issues → memory topology](../05-operations/known-issues.md#node-memory-asymmetry)
 for the consequence of this on the control-plane node). Recurring jobs are declared in the
-chart, not left as upstream defaults: 2-hourly snapshots (24 kept), daily backups (7
-kept), weekly backups (4 kept), plus daily system-backup and filesystem-trim jobs.
+chart, not left as upstream defaults: 2-hourly snapshots, daily backups (02:00, 7
+kept), weekly backups (Sunday 00:30, 4 kept), a daily system-backup, a weekly filesystem-trim
+and a daily `snapshot-cleanup` (04:30) that only purges system-generated and removable snapshots.
+`snapshot-2h` retains 24, so snapshot history reaches back 48 hours. (Until 2026-12 the cleanup
+job deleted all snapshots nightly, so history never went past 04:30.)
+
+Scale-to-zero (Sablier) apps leave their volumes detached. `allowRecurringJobWhileVolumeDetached`
+makes Longhorn attach such a volume for its snapshot and backup jobs (trim and cleanup still skip
+it); a waking workload takes priority over the job, which can then fail for that run.
 `defaultBackupStore` points at an NFS target on the Synology NAS — so Longhorn backups
 land off-cluster, on the same NAS that also backs the NFS provisioner below.
 
@@ -66,7 +73,7 @@ notification was not ported, so there is no "PV reclaimed" alert.
 
 ## Practical notes
 
-- **Snapshot counts should hover around 25 per volume.** A runaway count or an instance-manager pinned
+- **Snapshot counts stay around 25 per volume.** A runaway count or an instance-manager pinned
   above ~0.8 cores means snapshot cleanup is failing; both are alerted on. See
   [Known Issues → stuck snapshot cleanup](../05-operations/known-issues.md#longhorn-stuck-snapshot-cleanup).
 

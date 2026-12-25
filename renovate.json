@@ -101,7 +101,6 @@
       "matchFileNames": ["system/**", "argocd/**"],
       "automerge": true,
       "automergeType": "branch",
-      "ignoreTests": true,
       "matchUpdateTypes": ["patch", "minor"],
       "automergeSchedule": ["after 1am and before 5am"]
     },
@@ -111,7 +110,6 @@
       "matchFileNames": ["workload/**"],
       "automerge": true,
       "automergeType": "branch",
-      "ignoreTests": true,
       "matchUpdateTypes": ["patch"],
       "automergeSchedule": ["after 1am and before 5am"]
     },
@@ -143,6 +141,22 @@
       "schedule": ["on saturday"],
       "groupName": "platform charts",
       "groupSlug": "platform-charts"
+    },
+    {
+      "description": "Platform components - offer patch and minor separately, so patches keep coming while a minor waits",
+      "matchBaseBranches": ["master"],
+      "matchFileNames": ["system/**", "argocd/**"],
+      "matchPackageNames": ["longhorn", "vault", "hashicorp/vault", "cloudnative-pg", "ghcr.io/cloudnative-pg/**", "argo-cd", "metallb"],
+      "separateMinorPatch": true
+    },
+    {
+      "description": "Platform components - minor is a PR that waits for the operator (patch still automerges). Keep after the automerge and group rules",
+      "matchBaseBranches": ["master"],
+      "matchFileNames": ["system/**", "argocd/**"],
+      "matchPackageNames": ["longhorn", "vault", "hashicorp/vault", "cloudnative-pg", "ghcr.io/cloudnative-pg/**", "argo-cd", "metallb"],
+      "matchUpdateTypes": ["minor"],
+      "automerge": false,
+      "groupName": null
     },
     {
       "description": "Operator branch - weekly grouped minor and patch updates",

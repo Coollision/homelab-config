@@ -78,3 +78,6 @@ storage:
     type: longhorn
     nameSuffix: config
     volumeName: arr-stack-jellyseerr-config
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

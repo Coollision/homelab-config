@@ -2,37 +2,34 @@
 
 [← Back to Home](../Home.md) · Detail, evidence and review table: [UPS graceful shutdown](ups-graceful-shutdown.md) · Related: [Power / NUT](../01-platform/power-nut.md)
 
-> **Status (2026-11-18): current plan = "Layer A only"** (below). Everything after it (Layer B, shed groups, PoE, recovery
-> phases, the 2026-11-20 schedule) is the **paused** full design, kept for when the UPS is replaced: the battery measured
-> past end-of-life (~18 min real runtime) and no NUT-compatible replacement is buyable yet (waiting for the EcoFlow River
-> 520 Gen4 with confirmed NUT support, EU Q1 2027). Evidence and decisions: [detail page](ups-graceful-shutdown.md) §0, §2c,
-> §2d. 2026-11-20: manual clean shutdown by the owner. Delete this page together with the detail page once built and moved
-> into [Power / NUT](../01-platform/power-nut.md).
+> **Status (2026-12-24): "Layer A only" is proposed and waiting for approval; nothing is built.** Sequence, mechanism,
+> tests and open decisions: [detail page §0](ups-graceful-shutdown.md#0-current-plan-layer-a-only-2026-11-18). Everything
+> after the short summary below is the **paused** full design, kept for when the UPS is replaced. Delete this page together
+> with the detail page once built and moved into [Power / NUT](../01-platform/power-nut.md).
 
 ## Current plan: Layer A only
 
-When the UPS has been on battery for **8 minutes**, the NUT server raises **FSD** and every host shuts itself down
-cleanly. Nothing is changed in git or the cluster, so after power returns everything just boots and starts as usual.
+When the UPS has been on battery for **8 minutes** (real runtime ≈ 18 min, not the reported ≈ 37), the NUT server raises
+**FSD** and every host shuts itself down cleanly. Nothing is scaled or drained during the outage, so after power returns
+everything just boots and starts as usual.
 
 ```mermaid
 flowchart LR
   OB["Mains lost, UPS on battery"] -->|"back within 8 min"| N["Nothing happens"]
   OB -->|"8 min on battery"| F["NUT raises FSD"]
-  F --> K["4 k3s nodes: kubelet stops apps and DBs (150 s), then Longhorn (60 s), then poweroff"]
+  F --> W["Pi and VM worker: kubelet stops apps and DBs, then Longhorn, poweroff"]
   F --> S["NAS: DSM safe mode, about 3 min"]
-  K --> O["All off at about 12 min; network runs on until the UPS is flat"]
-  S --> O
+  F -->|"+45 s"| U["UPS node"]
+  F -->|"+90 s"| C["Control-plane last"]
 ```
 
 | Piece | What |
 |---|---|
-| Trigger | `upssched` in the `nut` pod: 8 min on battery → FSD (a timer, because the UPS's % is badly optimistic); LB as backstop; `DEADTIME 120` so the driver hiccups never trigger it |
-| Nodes | NUT client (`upsmon` secondary) → `poweroff`; kubelet graceful shutdown by existing priority: priority 0 (apps + DBs) 150 s, then Longhorn/system 60 s; logind delay ≥ 210 s |
-| NAS | existing DSM NUT client, UPS support re-enabled |
+| Trigger | `upssched` timer, 8 min; backstop LB at 70 % charge; `DEADTIME 120` against driver stalls |
+| Nodes | NUT `upsmon` secondary → `poweroff`, staggered with `FINALDELAY`; kubelet graceful shutdown by existing priority (150 s, then 60 s) |
+| NAS | existing DSM NUT client, UPS support enabled |
 | Databases | CNPG `smartShutdownTimeout: 30` |
-| Gap (accepted) | mains back after the hosts are off but before the UPS is flat → hosts stay off, power them on by hand |
-
-Build and test steps, timing and the UPS replacement status: [detail page §0](ups-graceful-shutdown.md#0-current-plan-layer-a-only-2026-11-18).
+| Gap (accepted) | mains back after the hosts are off but before the UPS is flat → power them on by hand |
 
 ---
 
@@ -282,88 +279,3 @@ button:
 | **Test 0** (bench, bulb as load) | Which UPS command cycles the outlets with mains **absent**; its maximum delay; countdown read-back; LB flips at the raised thresholds (`ignorelb`); a driver restart does not cancel a running countdown |
 | **Test 1 / 2** (dry-run, agent with safeguards: dead-man alert, phone hotspot, kubeconfig by IP) | Watts saved per rung; real shutdown time per tier (sets delay and thresholds); Longhorn rebuild after the VM goes; Wake-on-LAN + VM start; ArgoCD unfreeze on the small node |
 | **You** | BIOS power-on after AC loss on both minis; DSM Power Recovery + VMM autostart; DSM UPS settings and the 2026 safe-mode events; replace the battery before trusting thresholds |
-
-## Deadline: planned outage on 2026-11-20
-
-**Situation.** A planned power outage on **Friday 2026-11-20, starting in the morning, lasting several hours**. That is far beyond
-the battery (≈ 40 min estimate), so an orderly shutdown is certain and the UPS will most likely run flat, which gives every host a
-real AC loss on the way back (no UPS cycle command needed on the day). Decision 2026-11-17: **build the full design before then**
-(the recommended smaller MVP below was offered and not chosen). **Nothing is built yet.** The build starts from a fresh session on
-the owner's explicit order; until then this page is the hand-off.
-
-**Hard rules for the build session**
-
-- Every disruptive step (node drain, k3s restart, poweroff, NAS or VM off) needs the owner's explicit OK at that moment.
-- At most 2 agents at once; mechanical edits (labels across apps) to `haiku-worker`, design and anything destructive stay on the main model.
-- Public repo: no real domains, IPs, hostnames, MACs or emails in any tracked file; run `scripts/validate-charts.sh` after chart edits.
-- GitOps wins: change `values.yaml`, not the cluster; ArgoCD `selfHeal` reverts live patches.
-
-### Schedule and go/no-go
-
-| Day | Work | Output |
-|---|---|---|
-| Tue 17 (build) | Everything in the workstreams below that does not touch prod nodes: GitOps changes, ansible changes (not yet applied), orchestrator script, alerts, runbook | merged-ready branch, validated renders |
-| Wed 18 (apply) | Test 0 (a) `ignorelb` + overrides and (e) DSM UPS/VMM settings **before** Layer A goes live (§2d R10); apply Layer A node by node (drain, restart, verify), ordering test on one drained node, WoL + AC-restore live test on one mini, DSM checks, alerts fire | Layer A live and proven per node |
-| Thu 19 (rehearse) | Full rehearsal with mains on: stage 1, stage 2, orderly poweroff, boot, recovery phases 1 and 2 (T-C to T-F below). Finish **by the evening**. | measured timings, thresholds set, **go/no-go** |
-| Fri 20 (outage) | Run it, with the owner present and the agent watching | timeline in `ups-state` and Slack |
-
-**Go/no-go (Thu evening).** Only parts that passed rehearsal go live on the 20th. Anything not proven stays off (feature flag or not
-deployed). **Plan B** if the orchestrator is not proven: Layer A alone as the safety net plus a manual runbook executed from the
-laptop (same steps as stage 1/2; the network stays up on the UPS until the cluster stops). If even Layer A is unproven: the manual
-runbook alone, started early enough that the shutdown finishes with margin.
-
-**Cut order if time runs out (first cut first):** ESPHome WoL node, Go operator, label guard in CI, the UPS cycle command (build it
-behind `cycleEnabled: false`; it stays off until Test 0 has proven the command), PoE shedding. **Never cut:** Layer A, the ordered
-stop of tier 2 and the DBs, recovery phase 1 (home control), the alerts.
-
-### Hard prerequisites (decide whether the hosts come back)
-
-- BIOS **AC-restore** on both minis and a **Wake-on-LAN live test** on one drained mini (OS cannot read these; an earlier BIOS audit
-  read settings from the live EFI variables with IFR decoding, which may work here too: check first).
-- **DSM Power Recovery** and **VMM autostart** on the NAS; DSM UPS settings (time before safe mode, comm-loss behaviour).
-- The Pi powers on with AC; confirm how it is powered (it has no WoL).
-
-### Workstreams
-
-| # | Workstream | Where | Notes |
-|---|---|---|---|
-| WS1 | Layer A host config | `ansible/roles/node_common/` (NUT client/upsmon with `monuser`, `DEADTIME 120`, logind `InhibitDelayMaxSec`, `WakeOnLan=magic`, inhibitor post-check), `ansible/roles/k3s_pre/templates/config.yaml.j2` (kubelet shutdown grace by pod priority; **first work out which mechanism the installed k3s version supports**, see [k3s tuning](k3s-tuning.md) §2) | applied node by node with drain; verify `KillMode` (the pages contradict each other) |
-| WS2 | NUT pod config | `system/nut/nut/` (mounted `upsmon.conf`, shed groups: rename the real UPS to `apc` + `dummy-ups` repeater `ups`, ServiceMonitor `params.ups: [apc]` so the exporter keeps scraping the real UPS (no duplicate metrics; labels unchanged), `ups.conf` `ignorelb` + `override.battery.*.low`, `SHUTDOWNCMD` no-op, priority) | pod restart = brief monitoring gap; keep `allow_killpower` at 0 |
-| WS3 | Priority classes + tiers | PriorityClasses for the four tiers (Longhorn manager/instance-manager/CSI and `nut` highest, DBs just above their clients); `power:` key in `lib/shared-lib`; tier values in every app (mechanical, `haiku-worker`) | `lib/*` changes fan out: run the validate script and report how many charts it covered |
-| WS4 | Orchestrator | `system/nut/automation/` (from `disabled-automation/`): CronJob state machine (`concurrencyPolicy: Forbid`), RBAC, `ups-automation-config` + `ups-state` ConfigMaps; stage 1, stage 2, recovery phases 1 and 2, undo path, freeze list, write-once `original-replicas`; `cycleEnabled` flag default off | reads NUT directly; tri-state OL/OB/STALE; yields to FSD; affinity away from the VM worker |
-| WS5 | Alerts | existing rules live in `monitoring-k3s-monitoring-recording-rules`: `UpsOnBattery`, `UpsBatteryLow` (fires at 10 % / 120 s, too late), `NutExporterMetricsMissing`; add early warnings on charge and on STALE, plus "orchestrator frozen > 15 min" | Alertmanager → Slack already works |
-| WS6 | Runbook + docs | manual runbook (plan B), printed recovery commands (unfreeze, wake DB, WoL, VM start), wiki sync | rehearsed on the 19th |
-
-### Rehearsal tests (Wed/Thu)
-
-| Test | What | Pass if |
-|---|---|---|
-| T-A | One drained node: graceful poweroff with the tier priorities | tier order observed, no faulted Longhorn volume |
-| T-B | WoL + AC-restore on one drained mini | wakes by packet; boots after a plug pull |
-| T-C | Layer A alone, mains on: simulate FSD with the orchestrator disabled | all nodes and the NAS down, no lost data, every volume back (Postgres crash recovery allowed: Layer A orders per node only, §2d R1) |
-| T-D | Orchestrator stage 1 and stage 2 with mains on (no UPS cycle) | durations recorded, no `Terminating` pods, DBs hibernated cleanly |
-| T-E | Recovery phase 1 and 2 | home control healthy first, ArgoCD unfreeze without OOM on the small node |
-| T-F | Alerts | Slack warnings fire at the new thresholds |
-
-### Facts already gathered (do not re-derive)
-
-- **UPS:** APC Back-UPS BX1600MI, manufactured 2023-07-19; `battery.mfr.date` is bogus (2001), so the battery age is unknown;
-  last read: charge 100 %, runtime ≈ 2400 s at ≈ 13 % load, float voltage 27.4 V, self-test passed (date unknown). `battery.charge.low`
-  10 and `battery.runtime.low` 120. Runtime is only an estimate; the outage itself is a free real discharge if NUT data is logged.
-- **Nodes:** 4 k3s nodes: 2 minis (NIC `igc`, magic-packet WoL supported **and enabled**, read-only check 2026-11-17), the VM worker inside
-  the NAS (virtio, no WoL; started by DSM VMM), and the Pi (no WoL). `ethtool` is not installed on the nodes (WoL state was read with a small
-  read-only Python ioctl); there is no `WakeOnLan=` in the systemd network config yet.
-- **Existing patterns to reuse:** drain pattern in the `node_update` and `networkd_migrate` roles (refuse on degraded Longhorn, cordon,
-  `drain --ignore-daemonsets --delete-emptydir-data --disable-eviction`, CNPG PVC reuse, uncordon, wait stable); orphan-branch operator
-  pattern (`storage-operator`, `aws-tunnels-operator`, `cert-push`) for a later Go operator.
-- **Decisions and rationale:** [detail page §2c](ups-graceful-shutdown.md) (23 review findings) and its A–G follow-ups.
-
-### Decisions locked (2026-11-17)
-
-- **Tiers:** final as in section 3 (`service-db-pg`, Vaultwarden + its MySQL and piper/whisper in tier 1; n8n in tier 2; `smarthome-db-pg` and Vault in tier 3; Longhorn, NUT, DNS and the orchestrator in tier 4).
-- **UPS cycle:** built behind `cycleEnabled: false`, **off for the 20th**; enabled only after Test 0 proves the command. With it off, stage 2 ends by powering the nodes off after the DBs are hibernated. When enabled, Layer A sends it only after the secondaries have logged out of upsd (issue F), with the measured delay.
-- **PoE:** shed through Home Assistant, restored by an HA automation on HA start (recovery phase 1); needs the PoE on/off entities enabled in HA's UniFi integration. If that is not possible by the Wednesday rehearsal, PoE shedding is skipped.
-- **Orchestrator form:** ~~script/CronJob first; a Go operator is a later option (after Test 1)~~ **reopened** (§2d). **ESPHome WoL node:** deferred, first on the cut list.
-
-Still to fill in: the exact outage start time (morning), so Thursday's rehearsal can be sized to finish with margin. Measurements (thresholds, cycle
-delay) come from the rehearsal; the manual checks (BIOS, DSM, battery, NUT `admin` password rotation) are listed above.

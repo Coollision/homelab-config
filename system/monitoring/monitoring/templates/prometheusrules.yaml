@@ -175,6 +175,32 @@ spec:
             summary: "Longhorn volume {{`{{ $labels.volume }}`}} has too many snapshots"
             description: "Volume {{`{{ $labels.volume }}`}} has {{`{{ $value }}`}} snapshots (normal is ~25). Snapshot cleanup is probably failing; check instance-manager logs for 'Failed to delete snapshot ... is rebuilding'."
 
+        # A volume with backups that has no recent one. Action: check the Longhorn backup page / backup
+        # target and the recurring job's logs.
+        #  - `> 0` leaves out volumes that never had a backup (monitoring volumes on purpose). A new
+        #    volume whose backups never start is therefore NOT caught.
+        #  - Detached (Sablier) volumes are included: allowRecurringJobWhileVolumeDetached backs them up
+        #    too, and they are the ones that went stale unnoticed before.
+        #  - `for: 26h` always spans one nightly run, so a volume that was already stale when this rule
+        #    was added gets one night to catch up before anyone is paged.
+        #  - Weekly-only volumes (recurring-job group `default` without backup-daily) get 8 days: esphome
+        #    and the claude-runners tool cache. Job labels are not in the metrics, so they are named here;
+        #    add new weekly-only volumes.
+        - alert: LonghornVolumeBackupStale
+          expr: >-
+            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{volume!="esphome", pvc_namespace!="claude-runners"} > 0) > 2 * 86400)
+            or
+            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{volume="esphome"} > 0) > 8 * 86400)
+            or
+            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{pvc_namespace="claude-runners"} > 0) > 8 * 86400)
+          for: 26h
+          labels:
+            severity: warning
+            category: storage
+          annotations:
+            summary: "Longhorn volume {{`{{ $labels.volume }}`}} has no recent backup"
+            description: "Volume {{`{{ $labels.volume }}`}} ({{`{{ $labels.pvc_namespace }}/{{ $labels.pvc }}`}}) was last backed up {{`{{ $value | humanizeDuration }}`}} ago. Check the backup target and recurring job in the Longhorn UI (Backup page, volume events)."
+
         - alert: LonghornInstanceManagerHighCPU
           expr: >-
             sum by (pod) (
@@ -566,8 +592,8 @@ spec:
             summary: "Certificate {{`{{ $labels.namespace }}/{{ $labels.name }}`}} expires in under 3 days"
             description: "Certificate {{`{{ $labels.namespace }}/{{ $labels.name }}`}} expires in {{`{{ $value | humanizeDuration }}`}}. Renewal has failed — services will start showing TLS errors."
 
-        # cert-push (system/default/cert-push) pushes the wildcard to the NAS + UniFi console daily. A failed run is already
-        # caught by the stock KubeJobFailed rule; these two cover "it stopped running at all".
+        # cert-push (system/default/cert-push) pushes the wildcard to the NAS + UniFi console daily. The stock
+        # KubeJobFailed rule is disabled; a run that keeps failing (or never starts) trips CertPushStale.
         - alert: CertPushStale
           expr: >-
             time() - kube_cronjob_status_last_successful_time{namespace="default", cronjob="cert-push"} > 3 * 86400
@@ -576,7 +602,7 @@ spec:
             severity: warning
             category: certificates
           annotations:
-            summary: "cert-push has not succeeded for over 3 days"
+            summary: "cert-push has not succeeded for too long"
             description: "The cert-push CronJob last succeeded {{`{{ $value | humanizeDuration }}`}} ago. The NAS / UniFi certificates are not being verified or renewed. Check the latest Job logs: kubectl -n default logs job/<newest cert-push job>."
 
         - alert: CertPushNeverRan
@@ -591,3 +617,57 @@ spec:
           annotations:
             summary: "cert-push never succeeded since it was created"
             description: "The cert-push CronJob exists for over 2 days without a single successful run."
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # CronJobs: alert on "last success too old", not on individual failed Jobs (KubeJobFailed is
+    # disabled). Only jobs where a missed run needs a person:
+    #  - system-backup-daily (Longhorn system backup, needed for a restore): here.
+    #  - cert-push: CertPushStale / CertPushNeverRan above.
+    #  - backup-daily / backup-weekly: LonghornVolumeBackupStale checks the backups themselves.
+    #  - snapshot-2h: here, with 24h. One stuck (never ready) snapshot blocks every run and no longer
+    #    clears itself, see wiki Known Issues (snapshot-2h / snapshot-cleanup race).
+    #  - snapshot-cleanup, filesystem-trim: a missed run costs nothing by itself
+    #    (LonghornVolumeTooManySnapshots and the volume-full alerts catch the consequences).
+    #  - configarr (weekly profile sync), configarr-nas and cert-push-force (suspended): no action.
+    # ─────────────────────────────────────────────────────────────────────────
+    - name: cronjobs.alerts
+      interval: 5m
+      rules:
+        # system-backup-daily runs at 03:00; 3 days = two missed runs plus margin.
+        # snapshot-2h runs every 2 hours; 24h = twelve missed runs.
+        - alert: CronJobLastSuccessTooOld
+          expr: >-
+            (time() - kube_cronjob_status_last_successful_time{namespace="storage", cronjob="system-backup-daily"} > 3 * 86400)
+            or
+            (time() - kube_cronjob_status_last_successful_time{namespace="storage", cronjob="snapshot-2h"} > 86400)
+          for: 1h
+          labels:
+            severity: warning
+            category: storage
+          annotations:
+            summary: "CronJob {{`{{ $labels.namespace }}/{{ $labels.cronjob }}`}} has not succeeded for too long"
+            description: "Last success was {{`{{ $value | humanizeDuration }}`}} ago. Check the newest Job: kubectl -n {{`{{ $labels.namespace }}`}} get jobs, then its pod logs (Loki if the pod is gone)."
+
+    # ─────────────────────────────────────────────────────────────────────────
+    # ArgoCD. One alert for an app that stays broken: a failed or stuck sync (OutOfSync, or Unknown
+    # when rendering fails) or Degraded health. Sablier-scaled apps report Synced/Healthy.
+    #  - project "tests" (scratch apps) is left out.
+    #  - cert-push Degraded only mirrors its last Job; CertPushStale covers that.
+    # Dry-run 2026-12-24 over 30d with these exclusions: 1 firing (jackett Degraded 8h).
+    # ─────────────────────────────────────────────────────────────────────────
+    - name: argocd.alerts
+      interval: 1m
+      rules:
+        - alert: ArgoAppUnhealthy
+          expr: >-
+            count by (name) (
+              argocd_app_info{project!="tests", sync_status!="Synced"}
+              or argocd_app_info{project!="tests", name!="cert-push", health_status="Degraded"}
+            ) > 0
+          for: 2h
+          labels:
+            severity: warning
+            category: gitops
+          annotations:
+            summary: "ArgoCD app {{`{{ $labels.name }}`}} is OutOfSync or Degraded for over 2 hours"
+            description: "Check `argocd app get {{`{{ $labels.name }}`}}` (sync error, diff or unhealthy resource) and fix it in git or sync it."

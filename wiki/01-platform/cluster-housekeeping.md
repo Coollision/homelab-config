@@ -6,12 +6,16 @@ Five small controllers that keep the cluster tidy or make it cheaper to run idle
 
 ## Keel — automated image updates
 
-`system/kube-system/keel` runs a community fork image (`fardjad/keel:latest`, not the
-official image — no in-repo explanation why, worth confirming next time it's touched)
-behind basic auth. It's the mechanism behind any chart using a `latest`/floating image
-tag with a `keel:` policy block (e.g. Tautulli in the media stack — see
-[Media stack](../03-media-stack/overview.md)) — those get force-updated on a schedule
-rather than waiting for a Renovate PR.
+`system/kube-system/keel` runs the official image (`ghcr.io/keel-hq/keel`, version from the
+chart) behind basic auth. Until 2026-12 it ran the `fardjad/keel` fork, chosen in 2024 only
+because upstream had no arm64 image; upstream has been multi-arch since 0.22 and the fork is
+unmaintained. Its ClusterRole has no `secrets` rule: registry credentials come from the
+`keel-pull-secrets` environment variable. It's the mechanism behind any chart using a
+`latest`/floating image tag with a `keel:` policy block (the self-built apps,
+mobileraker-companion and Tautulli) — those get force-updated on a schedule rather than waiting
+for a Renovate PR. Tautulli stays here on purpose: `linuxserver/tautulli` carries legacy numeric
+tags (`114`-`133`, `2021.12.16`) that sort above `2.x`, so a pinned version makes Renovate propose
+bogus major updates.
 
 The Helm provider is off (ArgoCD deploys everything) and the default poll is every 5 minutes.
 
@@ -78,6 +82,56 @@ Verified 2026-11-20: 0 evictions in 24 h and no overutilized node (before the fi
 
 **Accepted risks:** single-instance StatefulSets (Mosquitto, Vault) may restart on a rare eviction, and
 `maxNoOfPodsToEvictPerNamespace` stays at 6.
+
+The descheduler runs every 10 minutes (was 2): it acts on a single metrics sample, so short build spikes
+caused evictions.
+
+### Scheduling tiers
+
+Every pod has a priority. It decides three things: which pod the descheduler moves first on an overloaded
+node, which pod the scheduler may push out when another one fits nowhere (preemption), and which pod the
+kubelet evicts first under memory or disk pressure. **A pod without a class has priority 0**, so there are
+three homelab tiers with only two classes to assign:
+
+| Tier | Priority | `priorityClassName` | May preempt | Apps |
+|---|---|---|---|---|
+| system | 1e9 and up | `system-node-critical`, `system-cluster-critical`, `longhorn-critical` | yes | set by k3s and the charts themselves: CoreDNS, Traefik, Longhorn, CNI. Never descheduled |
+| critical | 1000 | `homelab-critical` | yes | Home Assistant, Mosquitto, Zigbee2MQTT, Matter server, Thread border router, Technitium, Vault, `smarthome-db-pg` |
+| default | 0 | none | yes | everything else, including charts we do not own (ArgoCD, monitoring, cert-manager) |
+| low | -10 | `homelab-low` | no | arr-stack apps, echo |
+| runners | -100 | `claude-session` | no | Claude session jobs (defined on the `tests` branch) |
+
+**Which tier for a new app**
+
+- Leave it unset unless there is a reason. The default tier is the safe one: forgetting the line never makes
+  an app easier to push out.
+- `homelab-critical`: the house stops working without it (home control, DNS, secrets), or it is pinned to one
+  node and must be able to claim its place there.
+- `homelab-low`: nobody notices a restart, and it may be pushed out to make room (media, test apps).
+
+**How to set it**
+
+- shared-lib apps: `priorityClassName: homelab-critical` (or `homelab-low`) at the top level of `values.yaml`.
+- CNPG clusters: `spec.priorityClassName` in `cluster.yaml`.
+- Third-party charts: the chart's own value (Vault: `vault.server.priorityClassName`).
+- The classes live in `system/kube-system/node-feature-discovery-descheduler/templates/priorityclasses.yaml`.
+
+**Rules and consequences**
+
+- Changing a pod's class restarts it. A class must exist before a pod uses it, or the pod is rejected.
+- `value` and `preemptionPolicy` of a class are immutable: changing them means delete and recreate.
+- No class is `globalDefault`. That would silently reclassify every pod of every chart, also the ones not
+  managed here.
+- Within one overloaded node the descheduler evicts lowest priority first, then BestEffort, Burstable,
+  Guaranteed. There is no ordering across nodes, and a critical pod is still evicted when nothing lower is
+  evictable (too young, does not fit elsewhere, PDB). Longhorn share-managers and pods labelled
+  `preventDeschedule: "true"` are never evicted.
+- `homelab-critical` may preempt lower pods when it fits on no node (several of its apps are pinned to one
+  node). Any pending pod of priority 0 or higher, CI runners included, can preempt `homelab-low` pods: the
+  media stack is the first to make room. `homelab-low` and `claude-session` never preempt.
+- CNPG primaries are additionally held by their PDB.
+- `avoidSlowNodes: true` (shared-lib; the CNPG clusters use `spec.affinity.nodeAffinity`) is a soft
+  preference against `type=rpi` nodes. It only acts when a pod is scheduled and does not move running pods.
 
 ## Sablier — scale-to-zero for idle apps
 

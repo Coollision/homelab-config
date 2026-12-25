@@ -6,9 +6,24 @@ keel:
   polling:
     defaultSchedule: "@every 5m"
 
-  image:
-    repository: fardjad/keel
-    tag: latest
+  # Official image (chart default ghcr.io/keel-hq/keel at the chart's appVersion, multi-arch since 0.22).
+  # Until 2026-12 this ran the fardjad/keel fork, picked in 2024 only because upstream had no arm64 image.
+
+  # Chart default rules minus `secrets`: Keel only reads a workload's imagePullSecrets, none of the watched
+  # workloads has any, and the registry credentials arrive through DOCKER_REGISTRY_CFG (dockerRegistry below).
+  # Helm replaces lists, so the other rules are repeated here.
+  rbac:
+    clusterRole:
+      rules:
+        - apiGroups: [""]
+          resources: ["namespaces", "nodes"]
+          verbs: ["get", "watch", "list"]
+        - apiGroups: ["", "extensions", "apps", "batch"]
+          resources: ["pods", "replicasets", "replicationcontrollers", "statefulsets", "deployments", "daemonsets", "jobs", "cronjobs"]
+          verbs: ["get", "delete", "watch", "list", "update"]
+        - apiGroups: [""]
+          resources: ["configmaps", "pods/portforward"]
+          verbs: ["get", "create", "update"]
   basicauth:
     enabled: true
     user: <secret:kv/data/system/kube-system/keel~user>
@@ -23,10 +38,10 @@ keel:
     enabled: true
     type: ClusterIP
 
+  # Measured 4m CPU / 34Mi (2026-12-24).
   resources:
-  # requests:
-  #   cpu: 30m
-  #   memory: 40Mi
-  # limits:
-  #   cpu: 50m
-  #   memory: 45Mi
+    requests:
+      cpu: 10m
+      memory: 64Mi
+    limits:
+      memory: 128Mi

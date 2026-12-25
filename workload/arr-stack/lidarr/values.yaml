@@ -78,3 +78,6 @@ storage:
     claimName: arr-stack-music
     nameSuffix: music
     subPath: Lidarr
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

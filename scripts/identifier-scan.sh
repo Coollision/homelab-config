@@ -7,7 +7,8 @@
 #   2. the cache  ${XDG_CACHE_HOME:-~/.cache}/homelab-identifier-scan/patterns  (mode 600, outside the repo)
 #   3. optional extras in .claude/private-patterns.txt (gitignored, same format)
 #   $IDENTIFIER_PATTERNS_FILE overrides all of it (tests). No patterns at all => fail closed.
-# Generic rules (RFC1918 addresses; the k3s default 10.42/10.43 ranges and CIDR ranges are allowed) are built in.
+# Generic rules (RFC1918 addresses; the k3s default 10.42/10.43 ranges and CIDR ranges are allowed; IPv6 global
+# unicast 2000::/3 addresses and prefixes, except the 2001:db8::/32 documentation range) are built in.
 # Matches are printed MASKED (`***`), so the block message never leaks the value into logs or terminals.
 #
 # Usage:
@@ -40,6 +41,9 @@ ZERO = "0" * 40
 # Generic, non-private rules. RFC1918 except the k3s default pod/service ranges (10.42/10.43); CIDR forms are allowed.
 GENERIC = [
     r"(?<![\d.])(?:192\.168\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|10\.(?!4[23]\.|255\.255\.255)\d{1,3}\.\d{1,3}\.\d{1,3})(?!\d)(?!/\d)",
+    # IPv6 global unicast (the ISP-delegated prefix): first hextet 2xxx/3xxx followed by 2+ more hextets or `::`.
+    # ULA (fd..), link-local (fe80) and MACs cannot match; documentation 2001:db8 and `YYYY:MM:DD` dates are excluded.
+    r"(?<![\w:.])(?!2001:0?db8(?![0-9a-f]))(?!20\d\d:\d\d:\d\d(?![:0-9a-f]))[23][0-9a-f]{3}(?:(?::[0-9a-f]{1,4}){2,}|(?::[0-9a-f]{1,4})*::(?!/3(?!\d)))",
 ]
 
 def run(*a, inp=None):

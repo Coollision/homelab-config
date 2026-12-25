@@ -64,8 +64,11 @@ node-feature-discovery:
 descheduler:
   fullnameOverride: descheduler
   kind: Deployment
-  # Was 1m -- gives evictions time to register in metrics-server before re-evaluating.
-  deschedulingInterval: 2m
+  # Was 1m, then 2m. LowNodeUtilization acts on one instantaneous metrics-server sample, so a short
+  # build spike on a busy node was enough to evict; sampling less often cuts that churn.
+  # Eviction order within a node is priority, then QoS (lowest first): see templates/priorityclasses.yaml.
+  # Do not add a DefaultEvictor priorityThreshold for the critical tier: that means "never", not "last".
+  deschedulingInterval: 10m
   cmdOptions:
     v: 3
   deschedulerPolicy:
@@ -98,6 +101,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemoveDuplicates"
           - name: "RemovePodsHavingTooManyRestarts"
             args:
@@ -164,6 +172,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemoveDuplicates"
           - name: "RemovePodsHavingTooManyRestarts"
             args:
@@ -199,6 +212,11 @@ descheduler:
                   operator: "NotIn"
                   values:
                   - "true"
+                # Longhorn RWX share-managers: moving one stalls every pod on that volume (zigbee2mqtt crashed on it).
+                - key: "longhorn.io/component"
+                  operator: "NotIn"
+                  values:
+                  - "share-manager"
           - name: "RemovePodsViolatingNodeAffinity"
             args:
               nodeAffinityType:

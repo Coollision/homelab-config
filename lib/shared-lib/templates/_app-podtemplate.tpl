@@ -50,6 +50,9 @@ metadata:
       {{- with .Values.serviceAccountName }}
       serviceAccountName: {{ . }}
       {{- end }}
+      {{- with .Values.priorityClassName }}
+      priorityClassName: {{ . }}
+      {{- end }}
       {{- with (include "shared-lib.podSecurityContext" .) }}
       {{- . | nindent 6 }}
       {{- end }}
