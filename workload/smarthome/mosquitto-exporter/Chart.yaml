@@ -3,7 +3,7 @@ name: mosquitto-exporter
 description: Prometheus exporter for the smarthome Mosquitto broker
 type: application
 version: 0.1.0
-appVersion: "0.8.0"
+appVersion: "0.2.76"
 
 dependencies:
   - name: shared-lib

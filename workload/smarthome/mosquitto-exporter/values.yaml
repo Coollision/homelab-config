@@ -3,32 +3,27 @@
 # kustomize patch in workload/smarthome/mosquitto/kustomization.yaml, so 1880 is the name to connect to.
 deployment:
   image:
-    repository: sapcc/mosquitto-exporter
-    # pinned: 0.8.0 is the newest release on Docker Hub (2021); Renovate owns bumps (see renovate.json)
-    tag: "0.8.0"
+    # maintained fork of sapcc/mosquitto-exporter, whose last release (0.8.0, 2021) hangs on old values after a broker
+    # restart, see wiki/06-todo/mosquitto-modernization.md
+    repository: ghcr.io/d0ugal/mosquitto-exporter
+    tag: "v0.2.76"
   ports:
     metrics: 9234
 
 config:
   TZ: Europe/Brussels
-  BIND_ADDRESS: ":9234"
-  BROKER_ENDPOINT: "tcp://mosquitto-mqtt:1880"
+  BIND_ADDRESS: "0.0.0.0:9234"
+  MOSQUITTO_BROKER_ENDPOINT: "tcp://mosquitto-mqtt:1880"
   # Broker login from the Secret in templates/secret.yaml, so it never shows up in the Deployment spec.
-  MQTT_USER:
+  MOSQUITTO_USERNAME:
     secretKeyRef: {name: mosquitto-exporter, key: user}
-  MQTT_PASS:
+  MOSQUITTO_PASSWORD:
     secretKeyRef: {name: mosquitto-exporter, key: password}
 
-# The only published image (0.8.0, 2021) is amd64-only: on the Pi it dies with "exec format error".
-affinity:
-  node:
-    required:
-      - matchExpressions:
-          - key: kubernetes.io/arch
-            operator: In
-            values: [amd64]
+# amd64 + arm64 image, so no hard arch pin; only a soft preference against the Raspberry Pi.
+avoidSlowNodes: true
 
-# Tiny Go binary, no state. The limits are generous for a scratch image.
+# Tiny Go binary, no state. Uses about 9 MB; the limits are generous.
 resources:
   requests:
     cpu: 10m
@@ -37,7 +32,7 @@ resources:
     cpu: 100m
     memory: 64Mi
 
-# Scratch image: no shell, no writes needed. Numeric UID because the image sets no USER.
+# No writes needed. Numeric UID because the image sets a named USER, which runAsNonRoot cannot verify.
 securityContext:
   allowPrivilegeEscalation: false
   capabilities:
