@@ -10,7 +10,7 @@ paths:
 
 - Top-level `values.yaml` key is `deployment:` or `statefulset:` (stateful data → statefulset). Ports map `name: number` and auto-create the Service.
 - Ingress blocks: `ingress_internal`, `ingress_internal_secure`, `ingress_external_secure`; hosts use `<secret:kv/data/shared/domains~local|domain>`.
-- Storage list: `nfs-client` (`storagePath`) or Longhorn via `longhorn-storage-lib`. Longhorn Volume CRs are rendered by the libs; set `replicas:` in values, never patch live.
+- Storage list: Longhorn via `longhorn-storage-lib`; `nfs-client` (`storagePath`) needs the NFS provisioner, which is disabled (`system/storage/disabled-nfs`). Longhorn Volume CRs are rendered by the libs; set `replicas:` in values, never patch live.
 - Always set `resources.requests/limits`; memory limit must cover runtime heap (Node/JVM size off host RAM, not cgroup; cap via env).
 - Comments in values explain **why** (gotchas, links to wiki), not what; keep that density.
 - Changing `lib/*` fans out to every dependent chart: run `scripts/validate-charts.sh` (auto fan-out) and say how many charts it covered.
