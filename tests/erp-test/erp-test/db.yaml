@@ -1,0 +1,52 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: erp-test-db
+spec:
+  selector: {app: erp-test-db}
+  ports:
+    - {name: postgres, port: 5432}
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  name: erp-test-db
+spec:
+  serviceName: erp-test-db
+  replicas: 1
+  selector:
+    matchLabels: {app: erp-test-db}
+  template:
+    metadata:
+      labels: {app: erp-test-db}
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: homelab-low
+      containers:
+        - name: db
+          image: postgres:17-alpine
+          ports:
+            - {name: postgres, containerPort: 5432}
+          env:
+            - {name: POSTGRES_USER, value: erp}
+            - {name: POSTGRES_DB, value: erp}
+            - name: POSTGRES_PASSWORD
+              valueFrom: {secretKeyRef: {name: erp-test-geheimen, key: db-wachtwoord}}
+            # A subdirectory: the volume root holds lost+found.
+            - {name: PGDATA, value: /var/lib/postgresql/data/pgdata}
+          readinessProbe:
+            exec: {command: [pg_isready, -h, 127.0.0.1, -U, erp, -d, erp]}
+            periodSeconds: 5
+          resources:
+            requests: {cpu: 10m, memory: 64Mi}
+            limits: {memory: 256Mi}
+          volumeMounts:
+            - {name: data, mountPath: /var/lib/postgresql/data}
+  volumeClaimTemplates:
+    - metadata:
+        name: data
+      spec:
+        accessModes: [ReadWriteOnce]
+        storageClassName: longhorn
+        resources:
+          requests: {storage: 2Gi}
