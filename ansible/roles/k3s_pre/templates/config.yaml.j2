@@ -51,8 +51,8 @@ node-taint:
 {% endif %}
 
 kubelet-arg:
-  - "image-gc-high-threshold=65"
-  - "image-gc-low-threshold=60"
+  - "image-gc-high-threshold={{ k3s_image_gc_high | default(80 if _server else 65) }}"
+  - "image-gc-low-threshold={{ k3s_image_gc_low | default(75 if _server else 60) }}"
   - "kube-reserved={{ k3s_kube_reserved | default('cpu=200m,memory=200Mi,ephemeral-storage=2Gi' if _server else 'cpu=100m,memory=100Mi,ephemeral-storage=2Gi') }}"
   - "system-reserved={{ k3s_system_reserved | default('cpu=100m,memory=100Mi,ephemeral-storage=2Gi') }}"
   - "eviction-hard=imagefs.available<5%,imagefs.inodesFree<3%,memory.available<500Mi,nodefs.available<5%,nodefs.inodesFree<3%,pid.available<5%"
