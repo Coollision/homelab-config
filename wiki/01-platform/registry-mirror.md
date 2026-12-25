@@ -81,6 +81,21 @@ The ghcr and gitlab tokens stay on the nodes on purpose: they are what makes the
 - **Testing with pods:** use one pod with `priorityClassName: homelab-low`. A batch of test pods on a node near its
   pod limit preempts low-priority apps.
 
+## Why there is no image pre-caching {#no-pre-caching}
+
+kube-fledged used to pre-pull the Home Assistant image onto every node that can run it. It was dropped on 2026-12-25
+because the mirror makes a failover pull short enough. Measured with the image removed first (692 MB):
+
+| Node | Cold pull |
+|---|---|
+| amd64 mini (first choice after a failure) | 24 s |
+| Raspberry Pi (last choice) | 4 min 14 s |
+
+- A node failure already costs about 5 minutes before the pod is evicted, plus the volume re-attach.
+- **Accepted cost:** a new Home Assistant version is not in the mirror yet, so an update keeps it down for the full
+  upstream pull (~85 s was measured from ghcr).
+- It also reported `Failed` on all nodes after each refresh although the pulls succeeded.
+
 ## Monitoring {#monitoring}
 
 `zotMetrics` in `system/monitoring/monitoring` scrapes it; dashboard "Zot image mirror" shows RAM, CPU, requests, storage and

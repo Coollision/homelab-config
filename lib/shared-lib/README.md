@@ -45,7 +45,6 @@ absent. Exactly one of `deployment` / `statefulset` is required (the render fail
 | `multusAutoNodeAffinity` | bool | true | Set `false` to stop deriving a `vlanN-trunk` node label requirement from `multusNetworks`. |
 | `nameOverride` / `fullnameOverride` | string | unset | Override chart name / full resource name. |
 | `syncWave` | int/string | unset | ArgoCD sync-wave on most generated objects. |
-| `imagePreSync` | any | none | Truthy: kubefledged ImageCache + wait Job for the app image (hook wave `-2 - syncWave`, see Known issues). |
 
 ```yaml
 deployment:
@@ -184,17 +183,10 @@ The error names the offending key. Helm's own `global` and `shared-lib` / `arr-l
 reading a new key, add it to the README tables and to the list there. Escape hatch: `allowUnknownValues: true`
 turns the check off for one app. Nested blocks other than the ones above (e.g. `deployment`, `homepage`) are not checked.
 
-## Known issues
+## Removed
 
-- `imagePreSync` sync-wave: the ImageCache is rendered at wave `-2 - syncWave` and the wait Job / RBAC at
-  `-1 - syncWave` (`sub -2 <syncWave>`), so a positive `syncWave` moves the pre-sync objects EARLIER, not
-  relative to the app as one would expect (`syncWave - 2` was probably meant). Left as is: changing the sign
-  changes the live homeassistant render.
-- `imagePreSync` objects `image-cache-wait-sa`, `image-cache-wait-role`, `image-cache-wait-rolebinding` have fixed
-  names (not prefixed with the fullname): two apps with `imagePreSync` in one namespace would collide.
-  Same reason as above for not renaming them now.
-
-Removed (unused) in the cleanup: `containerSecurityContext` helper and the ServiceMonitor template.
+- `containerSecurityContext` helper and the ServiceMonitor template: unused.
+- `imagePreSync` (kube-fledged image cache): dropped 2026-12-25, see `wiki/01-platform/registry-mirror.md`.
 
 ## How to add a feature
 

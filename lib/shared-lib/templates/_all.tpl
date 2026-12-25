@@ -89,8 +89,4 @@ Main entrypoint for the shared library chart. It will render all underlying temp
 ---
 {{ include "shared-lib.storage" . }}
 {{- end }}
-{{- if .Values.imagePreSync }}
----
-{{ include "shared-lib.imagePreSync" . }}
-{{- end }}
 {{- end }}

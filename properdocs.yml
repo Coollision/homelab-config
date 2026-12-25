@@ -54,7 +54,6 @@ nav:
       - 06-todo/k3s-tuning.md
       - 06-todo/zram.md
       - 06-todo/plex-migration.md
-      - 06-todo/kube-fledged.md
       - 06-todo/whisper-upgrade.md
       - 06-todo/mosquitto-modernization.md
       - 06-todo/ups-shutdown-overview.md
