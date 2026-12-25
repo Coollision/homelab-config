@@ -161,7 +161,7 @@ Scope:
 - [x] Verified live 2026-11-08 (`broker_clients_connected` ~10, ~100 publishes/min, 0 dropped). Alerts in `prometheusrules.yaml` group `mosquitto.alerts` (metrics missing, clients dropped, no publishes, dropped messages, connection churn); thresholds were retuned 2026-11-28 from 21 days of data (clients < 9, publishes < 60/min, connections > 5/min). The image is amd64-only (pinned off the Pi).
 - [x] Panels added to the `Mosquitto` dashboard.
 - [x] Revisit the alert thresholds after a week of data. Done 2026-11-28 with 21 days of data: clients `< 9` for 15m (normal 10-11, loosened the same day: fewer alerts, only when two or more clients are really gone), publishes `< 60` for 15m (median ~240/min), connection churn `> 5` for 10m (worst burst ~4); dropped-messages and metrics-missing unchanged. The log alerts (`not authorised`, `Denied PUBLISH`) stay at `> 0`: only two incidents in 21 days.
-- [ ] **Replace the exporter with `d0ugal/mosquitto-exporter`** (prepared 2026-12-25; tick once it is live and checked).
+- [x] **Exporter replaced with `d0ugal/mosquitto-exporter`.** Live and checked 2026-12-25: connected, 10 clients, metrics moving.
       `sapcc/mosquitto-exporter` 0.8.0 served frozen values from 2026-11-27 to 2026-12-25, so the value-based alerts were blind.
       Cause: when the broker is unreachable at start, it opens overlapping connection attempts; a late failure of an old
       attempt marks the working connection as disconnected (paho 1.3.5), and the next connection loss is never retried.
