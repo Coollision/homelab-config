@@ -130,6 +130,8 @@ descheduler:
               evictableNamespaces:
                 exclude:
                   - storage
+                  # Claude sessions are Jobs that never restart: an eviction ends the session.
+                  - claude-runners
               # CPU + memory only, on ACTUAL usage (metrics-server). A node is an
               # eviction TARGET (underutilized) only if below ALL `thresholds`, and a
               # SOURCE (overutilized) if above ANY `targetThresholds`. No `pods` key on

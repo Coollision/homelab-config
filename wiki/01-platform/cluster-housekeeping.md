@@ -44,7 +44,9 @@ the descheduler's placement logic:
   enforcement mechanism behind the USB-device pinning above. Only `mini-nodes` runs
   `LowNodeUtilization` (the profiles' evictor `nodeSelector` does not scope which nodes
   get classified, so a second balancer just doubled evictions). Pods younger than 30m are
-  skipped, and the `storage` namespace is excluded from balancing. Pods with Longhorn
+  skipped, and the `storage` and `claude-runners` namespaces are excluded from balancing (a Claude
+  session is a Job that never restarts, so an eviction ends it; 13 of the 87 balancing evictions in the
+  week before 2026-12-25 were sessions). Pods with Longhorn
   volumes stay evictable on purpose (volumes follow the pod).
 
 **Non-obvious tuning:** the descheduler balances on **actual metrics-server CPU/memory
