@@ -385,7 +385,7 @@ records the cameras), the rack switch and the ISP box until the cluster stops.
 ## 5. Label / annotation contract (git is the source of truth)
 
 Only workloads with **state or a dependency order** need a tier. Everything stateless (cert-manager, MetalLB, Multus, reloader, NFD,
-kube-fledged, exporters, ArgoCD's redis/dex/repo-server, Traefik, CoreDNS) stays **unlabelled and is stopped by the nodes' graceful
+exporters, ArgoCD's redis/dex/repo-server, Traefik, CoreDNS) stays **unlabelled and is stopped by the nodes' graceful
 shutdown** (Layer A). The four tiers and their app lists are in the [one-page plan](ups-shutdown-overview.md) (section 3).
 
 Set in an app's `values.yaml`; `shared-lib` renders it as a label on the Deployment/StatefulSet/CronJob:

@@ -12,7 +12,7 @@
   "customManagers": [
     {
       "customType": "regex",
-      "description": "Images hardcoded in the Helm library templates (busybox in _vpn-egress.tpl, alpine/k8s in _imagePreSync.yaml, postgres in arr-lib); each carries a `renovate:` template comment right after the version",
+      "description": "Images hardcoded in the Helm library templates (busybox in _vpn-egress.tpl, postgres in arr-lib); each carries a `renovate:` template comment right after the version",
       "managerFilePatterns": ["/^lib\\/.+\\.(tpl|yaml)$/"],
       "matchStrings": [":(?<currentValue>[0-9][^\\s\"'{}]*)[\"']?\\s*-?(?:\\}\\})?\\s*\\{\\{-? /\\* renovate: datasource=(?<datasource>[a-z-]+) depName=(?<depName>[^\\s*]+) \\*/ ?-?\\}\\}"]
     },

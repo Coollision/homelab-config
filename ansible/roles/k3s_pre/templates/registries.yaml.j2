@@ -1,9 +1,15 @@
 {% set _regs = k3s_registries | default({}, true) %}
 mirrors:
 {% for regName, val in _regs.items() %}
+{% if val.endpoints is defined %}
   {{ regName }}:
     endpoint:
 {{ val.endpoints | to_nice_yaml | indent(6, true) -}}
+{% if val.rewrite is defined %}
+    rewrite:
+{{ val.rewrite | to_nice_yaml | indent(6, true) -}}
+{% endif %}
+{% endif %}
 {% endfor %}
 configs:
 {% for regName, val in _regs.items() %}

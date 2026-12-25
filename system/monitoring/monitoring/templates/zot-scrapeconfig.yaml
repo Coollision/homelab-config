@@ -1,0 +1,45 @@
+{{- if .Values.zotMetrics.enabled }}
+# Zot runs on the NAS, outside the cluster. Its `metrics` user can only read /metrics, not pull images.
+apiVersion: v1
+kind: Secret
+metadata:
+  name: {{ include "k3s-monitoring.fullname" . }}-zot-metrics
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "k3s-monitoring.labels" . | nindent 4 }}
+type: kubernetes.io/basic-auth
+stringData:
+  username: metrics
+  password: {{ .Values.zotMetrics.password | quote }}
+---
+apiVersion: monitoring.coreos.com/v1alpha1
+kind: ScrapeConfig
+metadata:
+  name: {{ include "k3s-monitoring.fullname" . }}-zot
+  namespace: {{ .Release.Namespace }}
+  labels:
+    {{- include "k3s-monitoring.labels" . | nindent 4 }}
+    release: {{ .Release.Name }}
+spec:
+  jobName: zot
+  scheme: HTTPS
+  metricsPath: /metrics
+  scrapeInterval: 60s
+  staticConfigs:
+    - targets:
+        - {{ .Values.zotMetrics.target | quote }}
+      labels:
+        instance: zot
+  basicAuth:
+    username:
+      name: {{ include "k3s-monitoring.fullname" . }}-zot-metrics
+      key: username
+    password:
+      name: {{ include "k3s-monitoring.fullname" . }}-zot-metrics
+      key: password
+  metricRelabelings:
+    # Not on the dashboard, and most of the series.
+    - action: drop
+      sourceLabels: [__name__]
+      regex: zot_storage_(lock|operation)_.*|zot_scheduler_.*|go_(memstats|gc)_.*
+{{- end }}

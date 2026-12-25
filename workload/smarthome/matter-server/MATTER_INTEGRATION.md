@@ -410,7 +410,6 @@ Add the following to `ansible/inventory/host_vars/<your-node>.yml` (the node you
 ```yaml
 # VLAN sub-interfaces for Matter (no IPs — only the pod gets VLAN IPs)
 k3s_node_label:
-  - kubefledged.io/cache=true
   - type=mini
   - node.longhorn.io/create-default-disk=config
   - vlan40-trunk=true

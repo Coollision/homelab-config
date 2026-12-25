@@ -1,0 +1,54 @@
+---
+# Roll out only /etc/rancher/k3s/registries.yaml (image mirrors), one node at a time, without the other k3s_setup.yml
+# changes. No drain: KillMode=process keeps the pods running while k3s restarts. The task output is hidden because the
+# file holds registry logins.
+#   ansible-playbook playbooks/k3s_registries.yml --limit <node> [--check]
+- name: K3s registries - render and restart per node
+  hosts: k3scluster
+  become: true
+  gather_facts: false
+  serial: 1
+  max_fail_percentage: 0
+  vars:
+    _k3s_unit: "{{ 'k3s' if 'k3smaster' in group_names else 'k3s-node' }}"
+  tasks:
+    - name: Guard - pods must survive a k3s restart (KillMode=process)
+      ansible.builtin.command: systemctl show -p KillMode --value {{ _k3s_unit }}.service
+      register: _killmode
+      changed_when: false
+      check_mode: false
+      failed_when: _killmode.stdout | trim != 'process'
+
+    - name: Write registries.yaml
+      ansible.builtin.template:
+        src: "{{ playbook_dir }}/../roles/k3s_pre/templates/registries.yaml.j2"
+        dest: /etc/rancher/k3s/registries.yaml
+        owner: root
+        group: root
+        mode: "0600"
+      register: _registries
+      no_log: true
+
+    - name: Restart k3s and wait until the node is stable
+      when: _registries is changed and not ansible_check_mode
+      block:
+        - name: Restart k3s
+          ansible.builtin.systemd:
+            name: "{{ _k3s_unit }}"
+            state: restarted
+
+        - name: Wait for the API and a Ready node
+          ansible.builtin.command: >
+            kubectl --context {{ node_update_kubectl_context | default(k3s_cluster_name | default('k3s')) }}
+            wait --for=condition=Ready node/{{ k3s_node_name }} --timeout=20s
+          delegate_to: localhost
+          become: false
+          register: _ready
+          until: _ready.rc == 0
+          retries: 15
+          delay: 10
+          changed_when: false
+
+        - name: Wait for pods and Longhorn volumes
+          ansible.builtin.include_role:
+            name: cluster_wait_stable

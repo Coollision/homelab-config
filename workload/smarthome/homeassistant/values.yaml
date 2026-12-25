@@ -123,7 +123,6 @@ multusNetworks:
           gw: ""
 
 dnsPolicy: ClusterFirst
-imagePreSync: true
 serviceIp: <secret:kv/data/workload/smarthome/homeassistant~ip>
 probes:
   liveness:
