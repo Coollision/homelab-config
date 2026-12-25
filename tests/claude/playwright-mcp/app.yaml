@@ -1,0 +1,85 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: playwright-mcp
+  namespace: claude
+  labels: {app.kubernetes.io/name: playwright-mcp}
+spec:
+  selector: {app.kubernetes.io/name: playwright-mcp}
+  ports: [{name: mcp, port: 8931, targetPort: mcp}]
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: playwright-mcp
+  namespace: claude
+  labels: {app.kubernetes.io/name: playwright-mcp}
+spec:
+  # One replica: MCP sessions live in this process.
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app.kubernetes.io/name: playwright-mcp}}
+  template:
+    metadata:
+      labels: {app.kubernetes.io/name: playwright-mcp}
+    spec:
+      automountServiceAccountToken: false
+      # Must stay off: the Service would inject PLAYWRIGHT_MCP_PORT=tcp://..., which the server reads as its own option.
+      enableServiceLinks: false
+      priorityClassName: homelab-low
+      nodeSelector: {kubernetes.io/arch: amd64}
+      # Stay off the DNS node when possible, like the session pods.
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              podAffinityTerm:
+                namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+                labelSelector: {matchLabels: {k8s-app: kube-dns}}
+                topologyKey: kubernetes.io/hostname
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 1000
+        runAsGroup: 1000
+        fsGroup: 1000
+        seccompProfile: {type: RuntimeDefault}
+      containers:
+        - name: playwright-mcp
+          image: mcr.microsoft.com/playwright/mcp:v0.0.88
+          # Appended to the image entrypoint, which already sets --headless --browser chromium --no-sandbox. Chromium's
+          # own sandbox cannot run under Pod Security `restricted`; the pod and its NetworkPolicy are the boundary.
+          args:
+            - --host=0.0.0.0
+            - --port=8931
+            # Exact Host header, port included; anything else gets a 403 (DNS rebinding).
+            - --allowed-hosts=playwright-mcp.claude.svc.cluster.local:8931
+            # Profile in memory, separate per connected session: no logins or cookies are kept.
+            - --isolated
+            # Pages may not register their own tools (page-written names and descriptions would reach the model).
+            - --no-webmcp
+            # Close Chromium after 15 idle minutes; the server alone needs about 120Mi. No Sablier: it only works through
+            # Traefik, which would open this login-less server to everything that reaches Traefik.
+            - --idle-timeout=900000
+            - --output-dir=/tmp/output
+            - --output-max-size=104857600
+          ports: [{name: mcp, containerPort: 8931}]
+          # TCP only: a plain GET without an MCP session is an error by design.
+          startupProbe: {tcpSocket: {port: mcp}, periodSeconds: 3, failureThreshold: 40}
+          readinessProbe: {tcpSocket: {port: mcp}, periodSeconds: 10}
+          livenessProbe: {tcpSocket: {port: mcp}, periodSeconds: 20, timeoutSeconds: 5, failureThreshold: 4}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities: {drop: [ALL]}
+          resources:
+            requests: {cpu: 50m, memory: 384Mi}
+            limits: {cpu: "2", memory: 2Gi}
+          volumeMounts:
+            - {name: tmp, mountPath: /tmp}
+            - {name: home, mountPath: /home/node}
+            - {name: shm, mountPath: /dev/shm}
+      volumes:
+        - {name: tmp, emptyDir: {sizeLimit: 1Gi}}
+        - {name: home, emptyDir: {sizeLimit: 512Mi}}
+        # Counts towards the memory limit.
+        - {name: shm, emptyDir: {medium: Memory, sizeLimit: 256Mi}}

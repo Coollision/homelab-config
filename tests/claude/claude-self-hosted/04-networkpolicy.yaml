@@ -39,6 +39,11 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: arr-stack}}
           podSelector: {matchLabels: {app.kubernetes.io/name: byparr}}
       ports: [{protocol: TCP, port: 8191}]
+    # Browser for public web pages (tests/claude/playwright-mcp); its own policy keeps it away from internal addresses.
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: claude}}
+          podSelector: {matchLabels: {app.kubernetes.io/name: playwright-mcp}}
+      ports: [{protocol: TCP, port: 8931}]
     - to:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: secrets}}
           podSelector: {matchLabels: {app.kubernetes.io/name: vault, component: server}}
