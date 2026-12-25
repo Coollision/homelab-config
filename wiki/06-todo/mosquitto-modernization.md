@@ -5,7 +5,8 @@
 > **Status (2026-11-09):** phases 0–4 are **live in production** (ACL enforcement since 2026-11-08, after the 6-day
 > usage capture). Still open: the pre-auth alerting item in phase 0 and phases 5–7.
 > Everything was rehearsed first on the `tests` branch (reference app, kept disabled at
-> `tests/mosquitto-test/disabled-mosquitto-test`). Phases 5–6 wait for Mosquitto 2.1.3 (see [below](#waiting-for-213)).
+> `tests/mosquitto-test/disabled-mosquitto-test`). Phase 5 is rehearsed on 2.1.4 and
+> ready to ship (see [2.1.4 review](#waiting-for-213)); phase 6 waits for an upstream fix.
 > Delete this page once the migration is done.
 
 ## Why not a clustered broker
@@ -28,7 +29,7 @@ authentication/ACLs, TLS, and visibility of who connects.
   Home Assistant and Zigbee2MQTT use the service directly. Scope it with the firewall at the end (phase 7).
 - **`externalTrafficPolicy: Local`** on the Mosquitto Service so the broker sees real client IPs instead of the node's
   flannel address (traefik and the Cloudflare tunnel service already use `Local`).
-- **After 2.1.3:** a second listener (`1884`, `enable_proxy_protocol 2`) reachable only through a ClusterIP Service and a
+- **Later (phase 6):** a second listener (`1884`, `enable_proxy_protocol 2`) reachable only through a ClusterIP Service and a
   NetworkPolicy for the Traefik pods, with `proxyProtocol: {version: 2}` on the route, so TLS clients also show their real IP.
 
 ## Rehearsal results (tests branch, fake credentials)
@@ -113,13 +114,22 @@ One variable at a time, one commit per phase, observe at least 24 h before the n
 - [x] Set `acl-learning=false` (the pod rolls). Enforced 2026-11-08 after a final usage check against `clients.conf` (found and fixed one real gap: HA subscribes to `/greencell/broadcast/device`). Denial visibility: a denied publish is logged only at `log_type debug` (kept on) and alerts via `MQTT publish denied`; denied subscribes are never logged by Mosquitto at any level, so a read-side gap shows up as a silent entity. Break-glass: set `acl-learning=true` in `kustomization.yaml`. Watch for denied publishes (silent on MQTT 3.1.1) and entity availability for 24–48 h.
 - Rollback: set it back to `true`.
 
-### Phase 5: Mosquitto 2.1.x (needs 2.1.3, see below)
+### Phase 5: Mosquitto 2.1.4
 
 - [ ] Image tag in **both** `values.yaml` and the init container in `kustomization.yaml` (Renovate tracks neither for this
       app; 2.1 images exist only as `-alpine`, there is no `-openssl` variant).
-- [ ] Longhorn snapshot first; rollback = revert the tag (the init rebuilds the state file) or restore the snapshot.
+- [ ] Right before the sync: take a Longhorn snapshot. It is the only way to keep runtime-created users on a rollback.
+- [ ] After the sync: init log ends with `reconcile: done (8 roles, learning=false)`, broker log shows `Restored N retained
+      messages` with N well above 0, about 10 clients connected, no `not authorised` or `Denied PUBLISH`.
+- Rollback: revert the tag. 2.0.23 cannot read the 2.1 password hashes, so the init moves the state file aside and rebuilds the
+  managed users (took ~35 s in the rehearsal); retained messages survive, runtime-created users do not unless the snapshot is
+  restored.
 
 ### Phase 6: PROXY v2 listener
+
+Hold until [#3869](https://github.com/eclipse-mosquitto/mosquitto/issues/3869) is fixed (reported on 2.1.0rc2, still open
+2026-12-25): a PROXY header that arrives split over two TCP segments drops the connection. Only the real IP of TLS clients is lost by
+waiting.
 
 - [ ] Listener `1884` with `enable_proxy_protocol 2`, ClusterIP-only Service (never on the LoadBalancer), NetworkPolicy that
       allows `1883` from anywhere and `1884` only from the Traefik pods in `kube-system`; `proxyProtocol.version: 2` on the route.
@@ -151,30 +161,33 @@ Scope:
 - [x] Revisit the alert thresholds after a week of data. Done 2026-11-28 with 21 days of data: clients `< 9` for 15m (normal 10-11, loosened the same day: fewer alerts, only when two or more clients are really gone), publishes `< 60` for 15m (median ~240/min), connection churn `> 5` for 10m (worst burst ~4); dropped-messages and metrics-missing unchanged. The log alerts (`not authorised`, `Denied PUBLISH`) stay at `> 0`: only two incidents in 21 days.
 - Not covered by metrics, stays on logs: per-user activity, rejected logins, ACL denials (`$SYS` has none of them).
 
-## Waiting for 2.1.3 {#waiting-for-213}
+## 2.1.4 review (2026-12-25) {#waiting-for-213}
 
-Why wait: 2.1.2 (2026-02-09) is the latest release, and the unreleased `2.1.3` section of the upstream ChangeLog fixes
-incorrect max-packet-size checks for incoming and outgoing packets (#3503, #3515), a will/ACL ordering bug on disconnect (#3487),
-and wrongly delayed will messages (#3505). The will test passed on 2.1.2 and the largest retained message is far below the
-limit, so 2.1.2 is usable, just not ideal.
+2.1.3 and 2.1.4 both came out on 2026-11-17; 2.1.4 is the latest release and fixes a 2.1.3 regression that rejected older
+password hashes. The packet-size, will and ACL-order fixes this page waited for are in.
 
-**There is no release date to rely on.** Facts as of 2026-11-03:
+**Not urgent for security:** the upstream advisories that affect 2.0.x are also fixed in 2.0.23. The critical one (websockets
+remote code execution) only exists in 2.1.0-2.1.2, so never run those.
 
-| Signal | Value |
+Rehearsed in a throwaway pod with the production config, fake passwords and the production limits:
+
+| Step | Result |
 |---|---|
-| Upstream ChangeLog heading | `2.1.3 - 2026-02-xx` (a placeholder since February, 13 fixes queued) |
-| Git tag / milestone for 2.1.3 | none |
-| Last 2.1.x releases | 2.1.0 on 2026-01-29, 2.1.1 on 2026-02-04, 2.1.2 on 2026-02-09 |
-| Upstream activity | about one commit in the last 30 days, mostly fuzzing and refactoring |
-| Past point-release gaps | irregular: days, 4–6 months, once over a year |
+| 2.0.23, upgrade to 2.1.4 on the same data | 36 of 36 checks pass on both: logins, ACL allow and deny, `$CONTROL` deny, last will, a 600 KB retained message, a runtime-created user |
+| Rollback, tag only | 35 of 36: the runtime-created user is gone, as expected |
+| Rollback with the old files restored | 36 of 36 |
+| Memory | about 9 MB in use, 12 MB peak (limit 64 MB) |
 
-A guess, not a prediction: no sooner than the first quarter of 2027, possibly much later. So **do not block on it**:
+What changes with 2.1.4:
 
-- Do phases 0–4 and 7 on 2.0.22 now; they do not need 2.1.
-- Re-check on **2027-01-15**. If 2.1.3 is out, do phases 5 and 6 with it. If not, either stay on 2.0.22 and skip phase 6
-  (only admin connections over TLS lose their real IP), or accept 2.1.2 after re-running the reference app.
-- Where to look: the upstream ChangeLog (`2.1.3` heading gets a date), the GitHub tags, and Docker Hub tags for
-  `eclipse-mosquitto` (`2.1.3-alpine`).
+- **A failed start can wipe the retained messages** ([#3843](https://github.com/eclipse-mosquitto/mosquitto/issues/3843), open).
+  Reproduced: with the port already in use, or with an invalid TLS/PROXY listener combination, 2.1.4 overwrites `mosquitto.db` with an
+  empty one. With the port in use, 2.0.23 kept the file. An unknown option does not trigger it. **Take a snapshot before every change to
+  `mosquitto.conf`**, and do not use `--test-config` against the live data directory (same effect, #3712).
+- Packets above 2 MB are refused (`max_packet_size` default). The largest retained message seen here was 459 KB.
+- Denied subscribes are now logged, as `<topic> (denied)`; 2.0.x never logged them. No alert uses this yet.
+- Disconnect lines now contain the client address. The strings used by the alerts and the dashboard (`not authorised`,
+  `Denied PUBLISH`, `New client connected ... u'<user>'`) are unchanged.
 
 ## Warnings
 

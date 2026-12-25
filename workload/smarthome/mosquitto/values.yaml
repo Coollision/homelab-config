@@ -4,7 +4,7 @@ fullnameOverride: mosquitto
 statefulset:
   image:
     repository: eclipse-mosquitto
-    tag: "2.0.23-openssl"
+    tag: "2.1.4-alpine"
   
   ports:
     mqtt: 1883
