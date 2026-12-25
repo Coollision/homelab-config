@@ -16,7 +16,7 @@ Heavily tuned for a resource-constrained homelab rather than left at chart defau
 aggressive `metricRelabelings` drop high-cardinality Go-runtime and process metrics from
 nearly every scrape target (kube-apiserver, kube-scheduler, node-exporter, kubelet/cAdvisor,
 etc.), Prometheus itself runs with `native-histograms` enabled and a capped
-`query.max-samples`/`query.max-concurrency`, and storage is a 25Gi Longhorn volume. Retention is 35d, with
+`query.max-samples`/`query.max-concurrency`, and storage is a 20Gi Longhorn volume. Retention is 35d, with
 `retentionSize: 18GiB` as a safety cap (35d took ~18GiB at the time of writing). The PVC's reported capacity
 (30Gi) is a leftover from an earlier size; the PV and Longhorn volume sizes are the real ones.
 

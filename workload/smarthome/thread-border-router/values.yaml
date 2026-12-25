@@ -135,9 +135,4 @@ affinity:
 
 # Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
 priorityClassName: homelab-critical
-# REST port only (the web UI listens on localhost). A restart wipes the SRP registry, so liveness is slow to act (5 min).
-probes:
-  preset: slow-start
-  port: rest
-  liveness:
-    failureThreshold: 10
+# No probes on purpose: a restart wipes the SRP registry, and a stalled REST port does not prove routing is down.

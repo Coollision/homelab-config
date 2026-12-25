@@ -171,6 +171,9 @@ recurringJobs:
   # Task snapshot-cleanup only removes system-generated and removable snapshots. Until 2026-12 this
   # was snapshot-delete with retain 0, which wiped ALL snapshots nightly, so snapshot-2h never held
   # more than the current day instead of its 24 (48h).
+  # Trade-offs: the weekly filesystem-trim reclaims less (valid snapshots are immutable), busy volumes
+  # such as the databases hold about two days of changes on disk, and a stuck snapshot is no longer
+  # removed the next night (see wiki Known Issues; CronJobLastSuccessTooOld covers snapshot-2h).
   snapshotCleanup:
     enabled: true
     name: snapshot-cleanup

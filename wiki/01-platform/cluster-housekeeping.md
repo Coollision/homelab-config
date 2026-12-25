@@ -98,8 +98,9 @@ caused evictions.
 - Within one overloaded node the descheduler evicts lowest priority first, then BestEffort, Burstable,
   Guaranteed. There is no ordering across nodes, and a critical pod is still evicted when nothing lower is
   evictable (too young, does not fit elsewhere, PDB).
-- Both classes have `preemptionPolicy: Never`, so their pods never preempt others. Pods of priority 0 can
-  preempt `homelab-low` pods when they fit on no node.
+- `homelab-critical` may preempt lower pods when it fits on no node (several of its apps are pinned to one
+  node). `homelab-low` has `preemptionPolicy: Never`. Any pending pod of priority 0 or higher, CI runners
+  included, can preempt `homelab-low` pods: the media stack is the first to make room.
 - Traefik and CoreDNS are `system-cluster-critical`: never descheduled. CNPG primaries are held by their PDB.
 - `avoidSlowNodes: true` (shared-lib; the CNPG clusters use `spec.affinity.nodeAffinity`) is a soft
   preference against `type=rpi` nodes. It only acts when a pod is scheduled and does not move running pods.

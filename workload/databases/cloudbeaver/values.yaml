@@ -27,6 +27,7 @@ storage:
     size: 512Mi
     type: longhorn
     volumeName: cloudbeaver-workspace
+    snapshots: false  # sleeps most of the time: 2h snapshots would attach the volume 12x a day. Daily backup stays
 
 scaleToZero:
   enabled: true

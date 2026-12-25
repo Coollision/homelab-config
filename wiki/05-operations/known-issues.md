@@ -183,8 +183,12 @@ that stuck snapshot first and timed out, until the next `snapshot-cleanup` run d
 CR ..."), after which snapshots resumed. The race itself is shown by timestamps; why the snapshot stays unready is
 not proven. The alert lingered because the CronJob keeps one failed Job (`failedJobsHistoryLimit: 1`).
 
-**Fix:** `snapshot-cleanup` now runs at :30 so it never overlaps the :00 `snapshot-2h` run. To recover sooner,
+**Fix:** `snapshot-cleanup` now runs at :30 so it never overlaps the :00 `snapshot-2h` run. To recover,
 delete the stuck snapshot CR (`kubectl -n storage delete snapshots.longhorn.io <name>`) and then the failed Job.
+
+**Since 2026-12-24** `snapshot-cleanup` uses task `snapshot-cleanup` and no longer deletes snapshot CRs, so a
+stuck snapshot does not clear itself the next night: it stays until deleted by hand. `KubeJobFailed` is
+disabled; `CronJobLastSuccessTooOld` fires when `snapshot-2h` has not succeeded for 24 h.
 
 ### Resizing a Longhorn PVC {#resizing-a-longhorn-pvc}
 

@@ -211,8 +211,9 @@ promstack:
           resendDelay: 5m
           forOutageTolerance: 1h   # restore pending/firing `for:` state across restarts (default)
           forGracePeriod: 10m      # hold restored alerts as pending this long after restart (default)
-      # ~35 days of history is enough (35d took ~18GiB on 2026-12-24). retentionSize is the safety cap;
-      # kept at 18GiB so it also fits the old 20Gi filesystem until the volume has grown to 25Gi.
+      # ~35 days of history is enough (35d took ~18GiB on 2026-12-24). retentionSize is the safety cap
+      # for the 20Gi volume. Growing the volume to 25Gi is a manual, ordered step (PVC first), see
+      # wiki/06-todo/future-ideas.md.
       retention: 35d
       retentionSize: 18GiB
       enableAdminAPI: true
@@ -276,7 +277,7 @@ promstack:
               - ReadWriteOnce
             resources:
               requests:
-                storage: 25Gi
+                storage: 20Gi
       ruleSelectorNilUsesHelmValues: false
       serviceMonitorSelectorNilUsesHelmValues: false
       podMonitorSelectorNilUsesHelmValues: false
@@ -643,7 +644,7 @@ storage:
     mountPath: /data/prometheus
     storagePath: prometheus-prometheus-monitoring-promstack-0
     volumeName: monitoring-prometheus
-    size: "25Gi"
+    size: "20Gi"
     replicas: 2  # scraped metrics, reproducible — 2 replicas survive one node down
     type: longhorn
     accessMode: ReadWriteOnce

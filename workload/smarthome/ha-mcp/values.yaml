@@ -55,6 +55,7 @@ storage:
   - mountPath: /data
     size: 128Mi
     type: longhorn
+    snapshots: false  # sleeps most of the time: 2h snapshots would attach the volume 12x a day. Daily backup stays
 
 # LAN access for multiple PCs over TLS, internal only (websecure entrypoint, no external ingress).
 # Reuses the wildcard cert for the internal domain that homeassistant already uses.

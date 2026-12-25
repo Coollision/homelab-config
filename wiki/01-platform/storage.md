@@ -73,7 +73,7 @@ notification was not ported, so there is no "PV reclaimed" alert.
 
 ## Practical notes
 
-- **Snapshot counts stay low (at most about a dozen per volume, reset at 04:30).** A runaway count or an instance-manager pinned
+- **Snapshot counts stay around 25 per volume.** A runaway count or an instance-manager pinned
   above ~0.8 cores means snapshot cleanup is failing; both are alerted on. See
   [Known Issues → stuck snapshot cleanup](../05-operations/known-issues.md#longhorn-stuck-snapshot-cleanup).
 

@@ -79,3 +79,10 @@ Do not re-propose: spoken announcements, cluster cost per app, Spoolman, Mealie,
 Photos is enough), nursery sensors, energy dashboard / peak alerts / waste / mailbox / window notifications (all done),
 dynamic pricing and presence-based modes (done with n8n workflows and price checks), blackbox probes (parked on
 purpose).
+
+- **Grow the Prometheus volume to 25Gi** (asked 2026-12-24; it sits at ~91% with 35d retention). Order
+  matters: Longhorn rejects a larger `spec.size` on the Volume while the PVC still requests 20Gi. First
+  `kubectl -n monitoring patch pvc monitoring-prometheus-prometheus-monitoring-promstack-0 --type merge -p
+  '{"spec":{"resources":{"requests":{"storage":"25Gi"}}}}'`, then merge the size change (`storage` entry and
+  the Prometheus `volumeClaimTemplate` in `system/monitoring/monitoring/values.yaml`) right away, and check
+  the filesystem size; restart Prometheus once if it did not grow.
