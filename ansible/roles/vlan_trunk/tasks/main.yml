@@ -166,6 +166,33 @@
     - _vlan_trunk_interfaces | length > 0
     - _vlan_trunk_active_network_manager == 'systemd-networkd'
 
+# networkd only creates a VLAN at boot when the parent's .network lists it. That file comes from networkd_migrate,
+# so a VLAN added later worked until the next reboot and then was gone.
+- name: Check for the parent .network file
+  ansible.builtin.stat:
+    path: /etc/systemd/network/10-uplink.network
+  register: _vlan_trunk_parent_file
+  when:
+    - _vlan_trunk_interfaces | length > 0
+    - _vlan_trunk_active_network_manager == 'systemd-networkd'
+
+- name: Attach every VLAN to its parent so it survives a reboot
+  become: true
+  ansible.builtin.lineinfile:
+    path: /etc/systemd/network/10-uplink.network
+    regexp: "^VLAN={{ item.interface_name }}$"
+    line: "VLAN={{ item.interface_name }}"
+    insertafter: '^\[Network\]$'
+  loop: "{{ _vlan_trunk_interfaces }}"
+  loop_control:
+    label: "{{ item.parent_interface }} -> {{ item.interface_name }}"
+  notify: Reload networkd
+  when:
+    - _vlan_trunk_interfaces | length > 0
+    - _vlan_trunk_active_network_manager == 'systemd-networkd'
+    - _vlan_trunk_parent_file.stat.exists | default(false)
+    - item.parent_interface == 'uplink0'
+
 - name: Create VLAN sub-interfaces immediately for systemd-networkd-managed hosts
   become: true
   ansible.builtin.shell: |

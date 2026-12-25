@@ -28,6 +28,7 @@
   register: k3s_master_disk_fstype
   failed_when: false
   changed_when: false
+  check_mode: false  # read-only; without it --check reports "no filesystem"
 
 - name: Refuse to format unless explicitly allowed
   ansible.builtin.fail:
@@ -48,6 +49,7 @@
   ansible.builtin.command: blkid -o value -s UUID {{ longhorn_disk_device | quote }}
   register: k3s_master_disk_uuid
   changed_when: false
+  check_mode: false  # read-only; without it --check reports "no filesystem"
   failed_when: k3s_master_disk_uuid.rc != 0 or (k3s_master_disk_uuid.stdout | trim) == ""
 
 - name: Mount disk by UUID and add to fstab

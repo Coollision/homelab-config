@@ -9,6 +9,7 @@
   environment:
     KUBECONFIG: /etc/rancher/k3s/k3s.yaml
   register: k3s_master_apiserver_ready
+  check_mode: false  # read-only; a skipped command would never satisfy `until`
   until: k3s_master_apiserver_ready.rc == 0 and 'ok' in k3s_master_apiserver_ready.stdout
   retries: 60
   delay: 2
@@ -20,6 +21,7 @@
   environment:
     KUBECONFIG: /etc/rancher/k3s/k3s.yaml
   register: k3s_master_node_check
+  check_mode: false  # read-only; a skipped command would never satisfy `until`
   until: k3s_master_node_check.rc == 0
   retries: 60
   delay: 2

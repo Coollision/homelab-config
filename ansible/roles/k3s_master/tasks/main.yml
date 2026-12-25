@@ -58,7 +58,10 @@
 
 - name: Get kubeconfig
   ansible.builtin.include_tasks: fetch_kubeconfig.yml
-  when: inventory_hostname == k3s_primary_master
+  # Writes on this machine only; under --check the fetched file never exists, so the next task would fail.
+  when:
+    - inventory_hostname == k3s_primary_master
+    - not ansible_check_mode
 
 # etcd-defrag timer was dropped from this role; clean up nodes that still have it.
 - name: Stop and disable retired etcd-defrag timer
