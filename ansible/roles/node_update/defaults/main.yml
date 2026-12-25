@@ -147,8 +147,11 @@ maint_lock_name: homelab-node-maintenance-lock  # noqa: var-naming[no-role-prefi
 # (6.12.95+deb12, version 6.12.95-1~bpo12+1) would beat a newer-release
 # kernel with a lower ABI number on a name sort, and dpkg ordering is what
 # apt and the -amd64 meta package actually follow.
+# Raspberry Pi OS installs every flavour side by side (rpi-v8 for the Pi 4,
+# rpi-2712 for the Pi 5) with the same version: only compare the flavour that is
+# running, or a Pi 4 looks like it needs a reboot forever.
 node_update_newest_kernel_sh: >-
-  newest=""; nv="";
-  for p in $(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'linux-image-[0-9]*' 2>/dev/null | awk '$1=="installed"{print $2}'); do
+  newest=""; nv=""; flavour="$(uname -r | grep -o 'rpi-[a-z0-9]*$' || true)";
+  for p in $(dpkg-query -W -f='${db:Status-Status} ${Package}\n' 'linux-image-[0-9]*' 2>/dev/null | awk '$1=="installed"{print $2}' | grep -- "${flavour}\$" || true); do
   v="$(dpkg-query -W -f='${Version}' "$p")";
   if [ -z "$nv" ] || dpkg --compare-versions "$v" gt "$nv"; then nv="$v"; newest="${p#linux-image-}"; fi; done;

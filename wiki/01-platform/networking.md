@@ -134,6 +134,8 @@ client identifier. networkd settles that with one line.
   note below).
 - **VLAN legs:** `vlan40` / `vlan5` from `vlan_trunk_interfaces`, same file names and templates as the `vlan_trunk` role,
   with no node IP and no IPv6 (`LinkLocalAddressing=no`, `IPv6AcceptRA=no`). Only pods use them, through macvlan children.
+  Each leg also needs a `VLAN=<name>` line in `10-uplink.network`, or it is gone after a reboot. The `vlan_trunk` role
+  adds that line; before 2026-12-25 it did not, and `vlan60` was missing after the first reboot.
 - **Kubernetes links stay unmanaged:** a `networkd.conf.d` drop-in sets `ManageForeignRoutes=no`,
   `ManageForeignRoutingPolicyRules=no` and `ManageForeignNextHops=no`; there is no catch-all `[Match]`, so `cni0`,
   `flannel.1`, `veth*` and macvlan children are untouched.
