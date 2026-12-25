@@ -5,8 +5,8 @@
 > **Status (2026-11-09):** phases 0–4 are **live in production** (ACL enforcement since 2026-11-08, after the 6-day
 > usage capture). Still open: the pre-auth alerting item in phase 0 and phases 5–7.
 > Everything was rehearsed first on the `tests` branch (reference app, kept disabled at
-> `tests/mosquitto-test/disabled-mosquitto-test`). Phase 5 is rehearsed on 2.1.4 and
-> ready to ship (see [2.1.4 review](#waiting-for-213)); phase 6 waits for an upstream fix.
+> `tests/mosquitto-test/disabled-mosquitto-test`). Phase 5 (2.1.4) is live since
+> 2026-12-25 (see [2.1.4 review](#waiting-for-213)); phase 6 waits for an upstream fix.
 > Delete this page once the migration is done.
 
 ## Why not a clustered broker
@@ -116,11 +116,13 @@ One variable at a time, one commit per phase, observe at least 24 h before the n
 
 ### Phase 5: Mosquitto 2.1.4
 
-- [ ] Image tag in **both** `values.yaml` and the init container in `kustomization.yaml` (Renovate tracks neither for this
+- [x] Image tag in **both** `values.yaml` and the init container in `kustomization.yaml` (Renovate tracks neither for this
       app; 2.1 images exist only as `-alpine`, there is no `-openssl` variant).
-- [ ] Right before the sync: take a Longhorn snapshot. It is the only way to keep runtime-created users on a rollback.
-- [ ] After the sync: init log ends with `reconcile: done (8 roles, learning=false)`, broker log shows `Restored N retained
+- [x] Right before the sync: take a Longhorn snapshot. It is the only way to keep runtime-created users on a rollback.
+- [x] After the sync: init log ends with `reconcile: done (8 roles, learning=false)`, broker log shows `Restored N retained
       messages` with N well above 0, about 10 clients connected, no `not authorised` or `Denied PUBLISH`.
+- Result 2026-12-25: snapshot `pre-mosquitto-214-20261225` taken, 1163 retained messages restored, all 10 clients back, no rejected
+  logins or denied publishes in the first minutes.
 - Rollback: revert the tag. 2.0.23 cannot read the 2.1 password hashes, so the init moves the state file aside and rebuilds the
   managed users (took ~35 s in the rehearsal); retained messages survive, runtime-created users do not unless the snapshot is
   restored.
@@ -159,6 +161,9 @@ Scope:
 - [x] Verified live 2026-11-08 (`broker_clients_connected` ~10, ~100 publishes/min, 0 dropped). Alerts in `prometheusrules.yaml` group `mosquitto.alerts` (metrics missing, clients dropped, no publishes, dropped messages, connection churn); thresholds were retuned 2026-11-28 from 21 days of data (clients < 9, publishes < 60/min, connections > 5/min). The image is amd64-only (pinned off the Pi).
 - [x] Panels added to the `Mosquitto` dashboard.
 - [x] Revisit the alert thresholds after a week of data. Done 2026-11-28 with 21 days of data: clients `< 9` for 15m (normal 10-11, loosened the same day: fewer alerts, only when two or more clients are really gone), publishes `< 60` for 15m (median ~240/min), connection churn `> 5` for 10m (worst burst ~4); dropped-messages and metrics-missing unchanged. The log alerts (`not authorised`, `Denied PUBLISH`) stay at `> 0`: only two incidents in 21 days.
+- [ ] **The exporter can hang after a broker restart and keep serving old values.** Found 2026-12-25: its metrics had not moved since
+      2026-11-27, so the value-based MQTT alerts (clients, publishes, dropped, churn) could not fire, while `up` stayed 1. Restarting the pod
+      fixed it. Needs a guard, for example an alert on `changes(broker_uptime[15m]) == 0`, or a restart together with the broker.
 - Not covered by metrics, stays on logs: per-user activity, rejected logins, ACL denials (`$SYS` has none of them).
 
 ## 2.1.4 review (2026-12-25) {#waiting-for-213}
