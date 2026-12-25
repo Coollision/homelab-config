@@ -45,6 +45,7 @@ The infrastructure layer every workload depends on — all under `system/`.
 | [Databases](01-platform/databases.md) | CloudNativePG, and the shared-Postgres pattern used everywhere |
 | [Observability](01-platform/observability.md) | kube-prometheus-stack, Loki/Alloy, SNMP, dashboards |
 | [Cluster housekeeping](01-platform/cluster-housekeeping.md) | Keel, kube-fledged, Reloader, Sablier scale-to-zero, NFD/descheduler |
+| [Registry mirror](01-platform/registry-mirror.md) | Zot on the NAS: pull-through cache for every registry, logins, retention |
 | [DNS](01-platform/dns.md) | Split-horizon design, Technitium cluster, Cloudflare view, enforcement, audit gaps |
 | [Certificates](01-platform/certificates.md) | cert-manager + the Cloudflare DNS-01 wildcard cert |
 | [cert-push](01-platform/cert-push.md) | Daily job that pushes the wildcard to the NAS and UniFi console and verifies what they serve |
@@ -97,8 +98,7 @@ Planned work that is not built yet. Pages move to their normal section once done
 | Page | Covers |
 |---|---|
 | [Music stack](06-todo/music-stack.md) | First-rollout checklist, library cleanup run, slskd trial, deferred intake tooling |
-| [Registry mirror](06-todo/registry-mirror.md) | Broaden the NAS docker.io mirror to ghcr/quay/k8s registries; is kube-fledged still needed? |
-| [Zot mirror plan](06-todo/zot-registry-mirror.md) | Detailed plan: one Zot pull-through cache on the NAS for all upstreams, phases, risks, rollout |
+| [kube-fledged](06-todo/kube-fledged.md) | Keep, fork or drop it now that the Zot mirror is live |
 | [k3s tuning](06-todo/k3s-tuning.md) | Faster image pulls, graceful node shutdown, system-upgrade-controller + the KillMode question |
 | [zram](06-todo/zram.md) | Compressed swap on the nodes: researched, not worth it now; pro/con, gain estimate, canary plan, dashboard |
 | [UPS shutdown — one-page plan](06-todo/ups-shutdown-overview.md) | Readable summary with flow diagrams, tiers, triggers, recovery and the open decisions |

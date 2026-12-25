@@ -23,6 +23,7 @@ nav:
       - 01-platform/cert-push.md
       - 01-platform/observability.md
       - 01-platform/cluster-housekeeping.md
+      - 01-platform/registry-mirror.md
       - 01-platform/power-nut.md
       - 01-platform/iptv.md
   - Smart Home:
@@ -53,8 +54,7 @@ nav:
       - 06-todo/k3s-tuning.md
       - 06-todo/zram.md
       - 06-todo/plex-migration.md
-      - 06-todo/registry-mirror.md
-      - 06-todo/zot-registry-mirror.md
+      - 06-todo/kube-fledged.md
       - 06-todo/whisper-upgrade.md
       - 06-todo/mosquitto-modernization.md
       - 06-todo/ups-shutdown-overview.md

@@ -1,6 +1,6 @@
 # TODO — k3s tuning: image pulls, graceful shutdown, automated upgrades
 
-[← Back to Home](../Home.md) · Related: [Cluster housekeeping](../01-platform/cluster-housekeeping.md) · [Ansible](../00-setup/ansible.md) · [Registry mirror](registry-mirror.md)
+[← Back to Home](../Home.md) · Related: [Cluster housekeeping](../01-platform/cluster-housekeeping.md) · [Ansible](../00-setup/ansible.md) · [Registry mirror](../01-platform/registry-mirror.md)
 
 > **Status (2026-11-03):** ideas collected while auditing kube-fledged; nothing applied or verified on the
 > cluster yet. Kubelet args go through `ansible/roles/k3s_pre/templates/config.yaml.j2`. Delete this page once done.
@@ -15,7 +15,7 @@ Two separate knobs, do not mix them up:
   installed containerd). Needs a k3s containerd config template, since k3s regenerates `config.toml`.
 
 Reality check: Home Assistant's ~660 MB image took ~85 s (~8 MB/s) from ghcr, which looks upstream- or unpack-limited,
-not layer-concurrency-limited. Benchmark before keeping any change; combine with the [mirror test](registry-mirror.md).
+not layer-concurrency-limited. Benchmark before keeping any change; combine with the [mirror test](../01-platform/registry-mirror.md).
 
 - [ ] Measure a cold pull of a multi-layer image with the defaults, then with a higher layer limit.
 - [ ] Decide whether parallel image pulls matter (only when several images land on a node at once, e.g. after a drain).

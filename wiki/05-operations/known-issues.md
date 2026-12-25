@@ -820,6 +820,19 @@ manually). **Don't trust `df` immediately after a prune** — the underlying fil
 deletes the freed space asynchronously, so the real space reclaimed can land noticeably
 later than the prune command returns.
 
+### VM worker stuck at load 50+, volumes stay "attaching" {#vm-worker-probe-loop}
+
+**Symptom (2026-12-25):** load 50-75 on the VM worker (3 vCPU), `vmstat` steal 25-50 %, Longhorn engine-image and
+global-manager pods there restarting on probe timeouts, and apps on **other** nodes stuck in `Init` because their volume has
+a replica on this node. The descheduler does nothing: it saw 60 % CPU, since steal is not counted.
+
+**Root cause:** CPU shortage started it (cache warm-up and Plex transcodes on the NAS host, CI runners in the VM). After that it
+kept itself going: probes time out, pods restart, and the restarts use the CPU the probes need.
+
+**Fix:** `kubectl cordon` the node, then delete only the **non-ready** Deployment/StatefulSet pods on it so they start
+elsewhere. Load dropped within a minute and the volumes attached. Uncordon afterwards. Keep heavy jobs off the NAS while the
+VM is busy.
+
 ### Draining a node here will hang without help — Longhorn + single-instance CNPG {#node-drain-blockers}
 
 **Symptom:** `kubectl drain` on any node just sits there until it hits `--timeout`, then

@@ -1,6 +1,6 @@
 # Rejected — k3s embedded registry (Spegel)
 
-[← Back to Rejected ideas](README.md) · Chosen instead: [Registry mirror](../06-todo/registry-mirror.md)
+[← Back to Rejected ideas](README.md) · Chosen instead: [Registry mirror](../01-platform/registry-mirror.md)
 
 > **Status (2026-11-03):** rejected on reasoning, never enabled or tested on a node.
 
@@ -24,7 +24,7 @@ unnecessary.
 
 ## What to do instead
 
-A node-independent pull-through mirror on the NAS: see [Registry mirror](../06-todo/registry-mirror.md).
+A node-independent pull-through mirror on the NAS: see [Registry mirror](../01-platform/registry-mirror.md).
 
 ## Reopen if
 
