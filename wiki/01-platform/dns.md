@@ -77,8 +77,14 @@ similar order, so it is not guaranteed either.
   1.1.1.1 (now Quad9 + Google); the main-site Default network and the remote-site IOT network hand
   out Technitium via DHCP instead of the gateway. Guest stays on the gateway on purpose (the
   Hotspot zone cannot reach the server VLAN). Gateway-local `resolv.conf.d` for the two ISP TV
-  VLAN sub-interfaces still holds a stale 1.1.1.1 (not used by the main dnsmasq). The WAN health
-  probes (dpinger) still ping 1.1.1.1; change the target in the Network app.
+  VLAN sub-interfaces still holds a stale 1.1.1.1 (not used by the main dnsmasq). See the next
+  item for the WAN health probes.
+- **WAN health probes (changed 2026-12-25):** the default "Auto" SLA marks a WAN down when 2 of 3 probes
+  fail: ping `ping.ui.com` (resolves to 1.1.1.1 and 8.8.8.8), DNS via 1.1.1.1 and DNS via 8.8.8.8. Both WANs
+  of the main gateway now use the SLA profile "Zonder Cloudflare": ping to 9.9.9.9, 8.8.8.8 and
+  94.140.14.140, down when a majority loses 50 % or more over 60 s. Undo: set the SLA of both WANs back to Auto.
+  The official Network API cannot do this (WANs are read-only there); it was set through the app's internal
+  `wan-slas` endpoint (Network 11.1.65). The remote gateway has one WAN and no SLA field, so it stays on Auto.
 - **Re-test:** from a pod (`dig @<ip>`, `dig +tls`, `id.server` for the Cloudflare colo) and inside
   the Technitium pods (`dig @127.0.0.1`, `dnssec-failed.org` must SERVFAIL).
 
