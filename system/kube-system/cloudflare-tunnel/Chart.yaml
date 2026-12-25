@@ -11,3 +11,6 @@ dependencies:
     alias: traefik
     version: 43.4.0
     repository: https://traefik.github.io/charts
+  - name: sablier-traefik-plugin
+    version: 1.3.0
+    repository: file://../../../lib/sablier-traefik-plugin

@@ -139,6 +139,18 @@ three homelab tiers with only two classes to assign:
 idle web-UI Deployments to zero replicas and wake them on the next incoming request.
 One shared Sablier controller serves every enrolled app.
 
+**The plugin is vendored, not downloaded.** Its source lives in `lib/sablier-traefik-plugin`, is rendered
+as a ConfigMap by both Traefik charts and loaded through `experimental.localPlugins`, so a Traefik start
+does not depend on the plugin registry ([why](../05-operations/known-issues.md#traefik-plugin-download)).
+Renovate does not track it. To update:
+
+1. Copy `.traefik.yml`, `go.mod`, `config.go`, `main.go`, `version.go` (and `LICENSE`) of the new
+   [release](https://github.com/sablierapp/sablier-traefik-plugin/releases) into the lib chart. If the release
+   adds source files or dependencies, extend the list in `templates/configmap.yaml`.
+2. Bump `version` in the lib's `Chart.yaml` and in the dependency of both Traefik charts.
+3. Change the version suffix of the ConfigMap name in both `values.yaml` files (two places each). This is what
+   rolls the pods.
+
 **Currently enrolled** (via `shared-lib`'s `scaleToZero` block unless noted; default idle
 timeout 30m): echo (test app, 2m), CloudBeaver, PeaNUT, BrickTracker (1h), vscode-server (1h), ESPHome
 (3h — deliberately long to avoid interrupting batch firmware updates), ha-mcp (blocking
