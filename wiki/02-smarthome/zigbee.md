@@ -98,7 +98,7 @@ check.
 
 **Monitoring:** the Grafana dashboard `Mosquitto` (logs: rejected logins, connects per user and subnet) and the alert
 `MQTT unauthorised connection` (any refused login) are log-based. Broker health comes from `mosquitto-exporter`
-(`workload/smarthome/mosquitto-exporter`, `sapcc/mosquitto-exporter`): it logs in as the `exporter` user, whose role may
+(`workload/smarthome/mosquitto-exporter`, image `d0ugal/mosquitto-exporter`): it logs in as the `exporter` user, whose role may
 only read `$SYS/#`, and a `ServiceMonitor` scrapes it. Its login lives in Vault (`workload/smarthome/mosquitto-exporter`
 `user`/`password`; the broker's `clients.conf` points at the same key) and reaches the pod through a Secret, not env values.
 

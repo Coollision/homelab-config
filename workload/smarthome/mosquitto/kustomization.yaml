@@ -14,7 +14,7 @@ patches:
         path: /spec/template/spec/initContainers
         value:
         - name: mosquitto-init
-          image: eclipse-mosquitto:2.0.23-openssl
+          image: eclipse-mosquitto:2.1.4-alpine
           command: ["/bin/sh", "/mosquitto/config/reconcile.sh"]
           resources:
             requests: {cpu: 10m, memory: 16Mi}

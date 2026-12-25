@@ -292,17 +292,20 @@ spec:
     - name: mosquitto.alerts
       interval: 1m
       rules:
-        # The exporter exits when it cannot reach the broker, so a dead broker also shows up here.
+        # The exporter keeps running without a broker, so do not alert on `up`: use its own connection state, plus the
+        # age of the last $SYS message (normally under 15 s) for a connection that looks up but delivers nothing. The old
+        # exporter served frozen values from 2026-11-27 to 2026-12-25 and no alert below noticed.
         - alert: MosquittoMetricsMissing
           expr: >-
-            absent(up{job="mosquitto-exporter-service"} == 1)
+            absent(mosquitto_broker_connected == 1)
+            or (time() - mosquitto_last_message_timestamp_seconds > 300)
           for: 5m
           labels:
             severity: critical
             category: smarthome
           annotations:
             summary: "Mosquitto broker or its exporter is down"
-            description: "No successful scrape of mosquitto-exporter for 5 minutes. Either the broker is down (Zigbee2MQTT, Home Assistant and the Shellies lose their MQTT link) or only the exporter is. Check the mosquitto and mosquitto-exporter pods in the smarthome namespace."
+            description: "No broker statistics for at least 5 minutes, so the other Mosquitto alerts are blind. Either the broker is down (Zigbee2MQTT, Home Assistant and the Shellies lose their MQTT link) or only the exporter is. Check the mosquitto and mosquitto-exporter pods in the smarthome namespace; if the broker is fine, restart the exporter pod."
 
         - alert: MosquittoClientsDropped
           expr: >-
@@ -328,7 +331,7 @@ spec:
 
         - alert: MosquittoMessagesDropped
           expr: >-
-            increase(broker_publish_messages_dropped[10m]) > 0
+            increase(broker_publish_messages_dropped_total[10m]) > 0
           for: 5m
           labels:
             severity: warning

@@ -831,7 +831,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "broker_uptime",
+          "expr": "broker_uptime_total",
           "legendFormat": "",
           "refId": "A",
           "range": false,
@@ -1015,7 +1015,7 @@
             "uid": "prometheus"
           },
           "editorMode": "code",
-          "expr": "increase(broker_publish_messages_dropped[10m])",
+          "expr": "increase(broker_publish_messages_dropped_total[10m])",
           "legendFormat": "dropped (10m)",
           "refId": "B",
           "range": true
