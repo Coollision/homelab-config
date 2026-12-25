@@ -26,9 +26,11 @@ flannel-iface: "{{ k3s_flannel_iface | default('uplink0') }}"
 {% if _server %}
 flannel-external-ip: true
 
+# gateway-api-crd: packaged since k3s 1.37 and takes over existing Gateway API CRDs, also with traefik disabled.
 disable:
   - traefik
   - servicelb
+  - gateway-api-crd
 
 tls-san:
   - {{ k3s_master_domain_name }}
