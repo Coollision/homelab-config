@@ -62,7 +62,7 @@ Every run prints one `SUMMARY` line per target (served fingerprint, served expir
 | Script | `system/default/cert-push/files/push.sh`, rendered into a ConfigMap (changes are reviewed in this repo) |
 | Image | `ghcr.io/coollision/cert-push`, built from the orphan branch `orphan/cert-push-image-standalone` (own workflow, weekly rebuild, build fails on fixable HIGH/CRITICAL findings). Alpine + `bash`, `curl`, `openssl`, `jq`, `ca-certificates`, uid 65532, no `apk`, about 21 MB. Pinned by digest in the chart, Renovate bumps it |
 | Credentials | Vault `kv/system/default/cert-push`, rendered into Secret `cert-push-creds` (see [Vault keys](#cert-push-vault)) |
-| Alerts | `certificates.alerts` group in `system/monitoring/monitoring/templates/prometheusrules.yaml`: `CertPushStale`, `CertPushNeverRan`, plus the stock `KubeJobFailed` |
+| Alerts | `certificates.alerts` group in `system/monitoring/monitoring/templates/prometheusrules.yaml`: `CertPushStale`, `CertPushNeverRan` (the stock `KubeJobFailed` is disabled since 2026-12-24) |
 
 Design choices that look odd but are deliberate:
 
@@ -95,7 +95,7 @@ Design choices that look odd but are deliberate:
   adds the curl exit code, how long it took and, for a long handshake wait, an MTU hint ([troubleshooting](#cert-push-mtu)).
 - **Retention:** 1 successful Job (about a day on the daily schedule); failed Jobs are kept up to 3 days. `ttlSecondsAfterFinished`
   (3 days) cannot differ per outcome, so the success history limit does the pruning.
-- **Failed Job history is 1.** The stock `KubeJobFailed` rule fires while a failed Job exists, so a stale failure must not linger.
+- **Failed Job history is 1.** Kept from when the stock `KubeJobFailed` rule (now disabled) fired while a failed Job existed.
   It clears after the next successful run.
 - **Probes go to the device address, not DNS**: some names resolve to public/Cloudflare addresses that the policy blocks and that
   would not prove what the NAS serves.

@@ -41,6 +41,7 @@ storage:
   - mountPath: /app/data
     size: 5Gi
     type: longhorn
+    snapshots: false  # sleeps most of the time: 2h snapshots would attach the volume 12x a day. Daily backup stays
 
 # Opened a few times a week at most, so it sleeps after an hour idle; the first visit pays the wake delay.
 scaleToZero:

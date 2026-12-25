@@ -5,6 +5,18 @@ metadata:
   namespace: smarthome
 spec:
   instances: 1
+  # Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+  priorityClassName: homelab-critical
+  # Soft preference against the Raspberry Pi (slow IO), same as `avoidSlowNodes` in shared-lib.
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: type
+                operator: NotIn
+                values: ["rpi"]
   storage:
     pvcTemplate:
       accessModes:

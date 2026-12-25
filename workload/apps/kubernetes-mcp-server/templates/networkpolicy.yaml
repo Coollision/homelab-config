@@ -1,0 +1,32 @@
+# The server is bound to cluster-admin and has no auth of its own: basicAuth lives in Traefik, so only the
+# internal Traefik may reach the pod (otherwise any pod in the cluster can use the Service while it is awake).
+# The external (cloudflare-tunnel) Traefik is left out on purpose. kubelet probes need no rule: kube-router
+# always allows traffic from the pod's own node. Ingress only: egress to the API server stays open.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: kubernetes-mcp-server
+  namespace: {{ .Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: kubernetes-mcp-server
+    app.kubernetes.io/instance: {{ .Release.Name }}
+    app.kubernetes.io/managed-by: {{ .Release.Service }}
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: kubernetes-mcp-server
+      app.kubernetes.io/instance: {{ .Release.Name }}
+  policyTypes:
+    - Ingress
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: traefik
+              app.kubernetes.io/instance: traefik-kube-system
+      ports:
+        - protocol: TCP
+          port: 8080

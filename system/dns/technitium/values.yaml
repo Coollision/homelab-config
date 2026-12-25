@@ -13,6 +13,14 @@
 
 # ── SHARED DEFAULTS ──────────────────────────────────────────────────────────
 defaults:
+  # Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+  priorityClassName: homelab-critical
+  # TCP connect on the DNS port; generous startup budget for block list loading.
+  probes:
+    preset: slow-start
+    port: dns-tcp
+    startup:
+      failureThreshold: 120
   # No node-label affinity for the macvlans: they sit on the node uplink (native VLAN 30), which every
   # node pins to uplink0, so there is nothing to select on. The library would otherwise derive a
   # `vlan30-trunk` label from the network name (`...-vlan30`) and require it.
@@ -125,7 +133,7 @@ primary:
   #
   # Reachable over IPv6 at fd4f:64d9:fcab:30:53:ff:fe00:1 — a ULA, and the address UniFi
   # advertises as an RA DNS server. The ISP-delegated GUA is deliberately NOT used for
-  # this: when the delegation last rotated (2a02:a03f:f412:d6xx -> 2a02:a03f:e41f:60xx),
+  # this: when the delegation last rotated,
   # UniFi kept advertising the old GUA, so every dual-stack client burned a DNS timeout
   # per lookup before falling back to IPv4. That is what made Home Assistant
   # intermittently unreachable in browsers and the companion app.

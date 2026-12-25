@@ -135,3 +135,6 @@ networkPolicy:
       ports:
         - protocol: TCP
           port: 5030
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

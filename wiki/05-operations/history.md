@@ -95,6 +95,20 @@ All of that tooling was built proactively as resilience investment, not in respo
 real outage. If a genuine rebuild ever does happen, it will be the first time this
 tooling gets used for real rather than tested.
 
+## Deliberate resilience and security choices {#deliberate-choices}
+
+Decided 2026-12-24; do not re-propose these as gaps.
+
+- **Off-site copy exists:** the NAS backup folder is replicated to the NAS at dad's site.
+- **Vault unseal keys** are also kept offline, outside the cluster.
+- **etcd snapshots** stay local on the control-plane node: the cluster is rebuilt from git plus Longhorn backups.
+- **Databases** rely on Longhorn volume snapshots and backups: no dumps, no WAL archive.
+- **No dead-man's switch:** the `Watchdog` alert stays routed to `null`.
+- **Home Assistant** keeps a single automatic backup.
+- **vscode-server** stays passwordless.
+- **Still open:** a restore has never been tested (2026-12-24: not now), see
+  [Future ideas](../06-todo/future-ideas.md).
+
 ## The Renovate batching workflow
 
 Automated dependency-update commits (`chore(deps): batch renovate updates`) are, by

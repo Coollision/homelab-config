@@ -53,3 +53,6 @@ homepage:
   group: Media
   icon: mdi-newspaper-variant
   description: Spotnet index (Dutch Usenet)
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

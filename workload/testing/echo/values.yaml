@@ -20,3 +20,6 @@ homepage:
 scaleToZero:
   enabled: true
   sessionDuration: 2m  # short idle window: scratch app that should scale down quickly
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

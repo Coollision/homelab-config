@@ -14,7 +14,7 @@ spec:
   concurrencyPolicy: Forbid
   startingDeadlineSeconds: 3600
   successfulJobsHistoryLimit: 1 # daily schedule, so about one day of successes
-  # 1: the stock KubeJobFailed rule fires while a failed Job exists, so a stale failure must not linger for long.
+  # 1: from when the stock KubeJobFailed rule (now disabled) fired while a failed Job existed.
   failedJobsHistoryLimit: 1
   jobTemplate:
     spec:

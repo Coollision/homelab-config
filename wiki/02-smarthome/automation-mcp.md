@@ -45,7 +45,9 @@ Claude Code operate this very cluster. Deliberately runs with **OAuth disabled**
 server side: if the server advertised OAuth metadata, MCP clients using a static
 Authorization header would ignore that header and try to start an interactive OAuth flow
 instead — a known client-side limitation, not a design choice on this end. Access is
-instead gated entirely by a Traefik Basic Auth middleware in front of it.
+instead gated entirely by a Traefik Basic Auth middleware in front of it. A NetworkPolicy
+(`templates/networkpolicy.yaml`) lets only the internal Traefik reach the pod, so the
+ClusterIP Service cannot be used to bypass that gate.
 
 **Security note worth being explicit about:** the server authenticates to the Kubernetes
 API using its own ServiceAccount, bound to `cluster-admin` — it does **not** forward the

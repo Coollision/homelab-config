@@ -132,3 +132,7 @@ affinity:
           - key: feature.node.kubernetes.io/iot-thread-border-router
             operator: In
             values: ["true"]
+
+# Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-critical
+# No probes on purpose: a restart wipes the SRP registry, and a stalled REST port does not prove routing is down.

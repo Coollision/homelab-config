@@ -36,3 +36,16 @@ storage:
 #   - Type: LoadBalancer
 #   - LoadBalancerIP: <secret:kv/data/workload/smarthome/mosquitto~ip>
 #   - Maps service port 1880 to container port 1883
+
+# Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-critical
+# Soft preference against the Raspberry Pi (slow IO)
+avoidSlowNodes: true
+# TCP only. Longer periods than the preset: every connect is logged by the broker.
+probes:
+  preset: slow-start
+  port: mqtt
+  readiness:
+    periodSeconds: 30
+  liveness:
+    periodSeconds: 60

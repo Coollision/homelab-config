@@ -45,3 +45,14 @@ affinity:
 # Singleton coordinator: keep the descheduler from bouncing it between mini nodes (it honours this label).
 podLabels:
   preventDeschedule: "true"
+
+# Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-critical
+# Soft preference against the Raspberry Pi (slow IO)
+avoidSlowNodes: true
+# The frontend port only opens once the coordinator is up: allow 10 min before liveness takes over.
+probes:
+  preset: slow-start
+  port: web
+  startup:
+    failureThreshold: 120

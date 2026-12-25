@@ -49,3 +49,6 @@ probes:
 # Only talks to the arrs and the download clients through their in-cluster Services (the qBittorrent/SABnzbd
 # policies already allow ingress from this namespace). Cleanuparr checks for new versions on GitHub, hence
 # no egress restriction here.
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

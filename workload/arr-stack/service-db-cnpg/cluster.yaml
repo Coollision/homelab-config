@@ -5,6 +5,16 @@ metadata:
   namespace: arr-stack
 spec:
   instances: 1
+  # Soft preference against the Raspberry Pi (slow IO), same as `avoidSlowNodes` in shared-lib.
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: type
+                operator: NotIn
+                values: ["rpi"]
   # Bind to a NEW named Longhorn volume (arr-stack-service-db-pg-data). The old
   # cluster's volume (service-db-pg-data, ns services) is left fully intact as the
   # rollback. Data is populated via the one-time logical import below, NOT by

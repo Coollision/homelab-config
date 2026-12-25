@@ -46,3 +46,6 @@ affinity:
               - rpi
 
 disableService: true
+
+# Scheduling tier: descheduled first, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-low

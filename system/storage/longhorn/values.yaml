@@ -48,6 +48,12 @@ longhorn:
     # Limit concurrent automatic engine upgrades
     concurrentAutomaticEngineUpgradePerNodeLimit: 1
     # Snapshot & backup settings
+    # Scale-to-zero apps leave their volumes detached, and without this the backup
+    # jobs silently skip them (backups went months stale). Longhorn attaches the
+    # volume for snapshot/backup jobs only (trim/cleanup still skip it); a waking
+    # workload takes priority. Also applies to snapshot-2h.
+    # The UPS shutdown plan must account for this (wiki/06-todo).
+    allowRecurringJobWhileVolumeDetached: true
     # fast-check: only checksums new/modified data — catches silent corruption without full scan overhead
     snapshotDataIntegrity: fast-check
     # Enable unmap propagation into snapshot chains (works together with filesystem-trim recurring job)
@@ -162,6 +168,12 @@ recurringJobs:
 
   # Purge orphaned/system snapshots that were never cleaned up.
   # Without this, disk usage grows unbounded over time even with retain limits.
+  # Task snapshot-cleanup only removes system-generated and removable snapshots. Until 2026-12 this
+  # was snapshot-delete with retain 0, which wiped ALL snapshots nightly, so snapshot-2h never held
+  # more than the current day instead of its 24 (48h).
+  # Trade-offs: the weekly filesystem-trim reclaims less (valid snapshots are immutable), busy volumes
+  # such as the databases hold about two days of changes on disk, and a stuck snapshot is no longer
+  # removed the next night (see wiki Known Issues; CronJobLastSuccessTooOld covers snapshot-2h).
   snapshotCleanup:
     enabled: true
     name: snapshot-cleanup
@@ -169,7 +181,7 @@ recurringJobs:
     # ran at the same second a fresh snapshot got stuck "not ready" and blocked every
     # snapshot-2h run on that volume for ~24h (see wiki Known Issues).
     cron: "30 4 * * *"
-    task: snapshot-delete
+    task: snapshot-cleanup
     retain: 0
     concurrency: 2
     labels:
@@ -192,7 +204,10 @@ recurringJobs:
   backupWeekly:
     enabled: true
     name: backup-weekly
-    cron: "0 2 * * 0"
+    # Not at 02:00: running next to backup-daily made backups time out waiting to
+    # start; the job pod then retried the whole run, and the extra dailies pushed
+    # older ones out of the retain window.
+    cron: "30 0 * * 0"
     task: backup
     retain: 4
     concurrency: 1

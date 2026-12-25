@@ -100,3 +100,6 @@ resources:
 
 labels:
   app.kubernetes.io/component: matter-server
+
+# Scheduling tier, see wiki/01-platform/cluster-housekeeping.md
+priorityClassName: homelab-critical
