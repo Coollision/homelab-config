@@ -17,3 +17,17 @@
       (`grep -rl kubefledged <private-inventory>/host_vars`). The label is already gone from the live nodes, but
       `/etc/rancher/k3s/config.yaml` on three of them still lists it until the next Ansible run after this edit.
       Harmless until then: nothing uses the label since kube-fledged was removed.
+- [ ] **Bring the private inventory in line with the live nodes BEFORE the next `k3s_setup` run** (added 2026-12-25,
+      laptop only, about 15 minutes). Compared on 2026-12-25 against the inventory copy the cluster sessions get;
+      check first whether the laptop copy is already newer. In `group_vars/k3scluster.yml`:
+    - [ ] `k3s_version`: still `v1.36.8+k3s1`, all nodes run `v1.37.4+k3s1`. Until it is bumped `k3s_setup` stops on
+          its downgrade guard. Do not work around that with `-e k3s_allow_downgrade=true`.
+    - [ ] `k3s_registries`: only has `docker.io`, `ghcr.io` and `registry.gitlab.com` (the last two pointing straight
+          upstream). The live `registries.yaml` on every node also has the Zot mirror for `ghcr.io`, `quay.io`,
+          `gcr.io`, `registry.k8s.io`, `lscr.io`, `registry.gitlab.com`, `public.ecr.aws`, `ecr-public.aws.com` and
+          the Gitea registry, with their `rewrite` rules, plus the login for the mirror itself. **Bumping only the
+          version would make the next run remove those mirrors on every node.**
+    - [ ] Refresh the inventory copy used by the cluster sessions, then confirm with
+          `k3s_setup.yml --check --diff --limit <node-name>`. `registries.yaml` is `no_log`, so only look at
+          changed / ok there. In check mode the `k3s_master` role stops with "has no filesystem": `blkid` is skipped
+          under `--check`, so this is a false alarm. Never set `longhorn_disk_allow_format` because of it.
