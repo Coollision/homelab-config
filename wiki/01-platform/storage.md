@@ -8,7 +8,7 @@ Four pieces, each solving a different access pattern:
 |---|---|---|
 | Longhorn | `system/storage/longhorn` | Default RWO block storage for almost every app's config/data volume |
 | SMB operator | `system/storage/longhorn-smb-operator` | Turns a Longhorn RWO volume into an RWX SMB share |
-| NFS provisioner | `system/storage/nfs` | RWX storage backed by the Synology NAS (media libraries, some configs) |
+| NFS provisioner | `system/storage/disabled-nfs` | Disabled 2026-12-25: nothing used it, see [below](#nfs-provisioner) |
 | PV reclaimer | `system/storage/longhorn-smb-operator` (storage-operator) | Auto-reclaims `Released` PVs so they don't pile up |
 
 ## Longhorn
@@ -28,7 +28,7 @@ Scale-to-zero (Sablier) apps leave their volumes detached. `allowRecurringJobWhi
 makes Longhorn attach such a volume for its snapshot and backup jobs (trim and cleanup still skip
 it); a waking workload takes priority over the job, which can then fail for that run.
 `defaultBackupStore` points at an NFS target on the Synology NAS — so Longhorn backups
-land off-cluster, on the same NAS that also backs the NFS provisioner below.
+land off-cluster, on the same NAS that also serves the static NFS volumes below.
 
 **Two StorageClasses exist:**
 - the default (`Retain` reclaim, 3 replicas) — plain RWO block volumes.
@@ -54,14 +54,20 @@ learned the hard way in a 30-hour outage — is documented in
 in-pod reconciler reads live, because a Longhorn RWX volume detaches (and its backing
 NFS server vanishes) every time its last consumer scales to zero via Sablier.
 
-## NFS provisioner
+## NFS volumes (static) and the disabled provisioner {#nfs-provisioner}
 
-Wraps `nfs-subdir-external-provisioner`, pointed at the Synology NAS, `StorageClass:
-nfs-client`, `onDelete: retain`. This is what backs the arr-stack's shared media library
-volumes (`arr-stack-video`, `-series`, `-downloads`, `-books` — see
-[Media Stack](../03-media-stack/overview.md)) and a couple of legacy WordPress sites —
-the Synology NAS is a hard, load-bearing dependency shared across Longhorn's backup
-target, this provisioner, and the SMB operator's re-export path.
+The media libraries (`arr-stack-video`, `-series`, `-downloads`, `-books`, `-music`, see
+[Media Stack](../03-media-stack/overview.md)) and the Music Assistant library are **static** PV/PVC pairs
+on the NAS exports, defined next to the apps. They need no provisioner. The Synology NAS stays a hard,
+load-bearing dependency: these volumes, Longhorn's backup target and the SMB operator's re-export path.
+
+`nfs-subdir-external-provisioner` (`system/storage/disabled-nfs`, classes `nfs-client` and
+`nfs-client-name-path`) was disabled on 2026-12-25: no PVC used either class, and `nfs-client-name-path`
+pointed at a provisioner name that did not exist.
+
+- **Never delete its old export folder on the NAS:** Longhorn's backups live inside it.
+- Some `disabled-*` apps still ask for `nfs-client`. Before enabling one, move it to Longhorn or
+  re-enable the provisioner (rename the directory back).
 
 ## PV reclaimer
 

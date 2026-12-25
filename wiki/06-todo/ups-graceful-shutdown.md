@@ -185,7 +185,7 @@ order of magnitude until the real discharge test (§8), because the UPS self-dra
 | Node tooling | `nut-client`/`upsmon` not installed anywhere; `homelab` has NOPASSWD sudo on the three reachable nodes; the Pi is reachable as its own user (local SSH config) and has NOPASSWD sudo too | Ansible role for NUT client + logind drop-in; sort out Pi SSH first (§9). |
 | Longhorn | replicas only on the two minis + the VM (none on the Pi); `node-down-pod-deletion-policy=delete-both-statefulset-and-deployment-pod`, `replica-replenishment-wait-interval=300`. 3-replica volumes: all app configs, HA, n8n, Vault, both DB volumes. 2-replica incl. VM: mosquitto, loki, prometheus | Shutting the VM leaves those three single-replica. Rebuild window starts after 300 s on boot. |
 | CNPG | `service-db-pg` (Pi) and `smarthome-db-pg` (control-plane), **1 instance each**, `stopDelay=1800`, `smartShutdownTimeout=180`, pod grace 1800 s | Hibernate them only after dependants (HA, n8n, arr) are down; budget ≤ 3 min each (smart shutdown), in parallel. |
-| NAS-mounting workloads | radarr, sonarr, bazarr, lidarr, slskd, music-intake (arr-stack), music-assistant (smarthome), nfs provisioner (storage, 2 replicas) | `needs: nas` tier. Prefer **auto-detecting** them at runtime (PVs whose NFS server is the NAS) over trusting labels alone. |
+| NAS-mounting workloads | radarr, sonarr, bazarr, lidarr, slskd, music-intake (arr-stack), music-assistant (smarthome) | `needs: nas` tier. Prefer **auto-detecting** them at runtime (PVs whose NFS server is the NAS) over trusting labels alone. |
 | ArgoCD | controller is a StatefulSet; ArgoCD manages itself; scaling the controller to 0 sticks because nothing else reconciles it | Freeze = scale controller + applicationset-controller to 0, as planned. |
 | Slow terminations | prometheus 600 s, alertmanager 120 s, CNPG 1800 s, rest ≤ 60 s | Monitoring stays up to the end (the outage is the thing you want metrics for) and is stopped last with a short grace override (60–120 s): Prometheus replays its WAL on start, so a short grace costs nothing. CNPG is bounded by `smartShutdownTimeout` (180 s) once clients are gone. |
 
@@ -419,7 +419,7 @@ At runtime the orchestrator:
 App-specific notes (the tier table itself lives in the one-page plan):
 
 - **Tier 1 + NAS** (stop and confirm *gone* before the NAS poweroff; hard mounts wedge pods in `Terminating`): radarr, sonarr, bazarr,
-  lidarr, slskd, music-intake, music-assistant, the NFS provisioner. Within tier 1 the DBs go last (`service-db-pg`, Vaultwarden's
+  lidarr, slskd, music-intake, music-assistant. Within tier 1 the DBs go last (`service-db-pg`, Vaultwarden's
   MySQL).
 - **SMB:** smb-operator → smb-server → smb-announcer, operator first so it does not recreate the server.
 - **Tier 2 (core):** Home Assistant, Zigbee2MQTT, Mosquitto, Matter server, Thread border router, monitoring, n8n. Stopped together
