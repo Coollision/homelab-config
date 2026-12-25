@@ -1,0 +1,114 @@
+# Port 3000 = the app, 8080 = the fake Nextcloud (login with made-up people). Name and ports must stay as they are.
+apiVersion: v1
+kind: Service
+metadata:
+  name: erp-test
+spec:
+  selector: {app: erp-test}
+  ports:
+    - {name: app, port: 3000}
+    - {name: nep, port: 8080}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: erp-test
+  annotations:
+    # Both images follow the moving tag `test`, pushed by CI of the app repo. Keel restarts the pod on a new digest.
+    keel.sh/policy: force
+    keel.sh/match-tag: "true"
+    keel.sh/trigger: poll
+    keel.sh/pollSchedule: "@every 5m"
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector:
+    matchLabels: {app: erp-test}
+  template:
+    metadata:
+      labels: {app: erp-test}
+    spec:
+      automountServiceAccountToken: false
+      priorityClassName: homelab-low
+      # CI builds amd64 only.
+      nodeSelector:
+        kubernetes.io/arch: amd64
+      securityContext:
+        runAsUser: 1000
+        runAsGroup: 1000
+      initContainers:
+        # Fails (and retries) until the database answers.
+        - name: migreren
+          image: ghcr.io/the-original-group/tog-erp:test
+          imagePullPolicy: Always
+          command: [sh, /app/migreren.sh]
+          env: &app-env
+            - {name: APP_URL, value: "https://erp-test.<secret:kv/data/shared/domains~domain>"}
+            - {name: NC_URL, value: "https://erp-test.<secret:kv/data/shared/domains~domain>"}
+            - {name: NC_CLIENT_ID, value: rook-client}
+            - name: NC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: erp-test-geheimen, key: nc-client-secret}}
+            - {name: NC_GROUP, value: The Original Group}
+            - name: DB_WACHTWOORD
+              valueFrom: {secretKeyRef: {name: erp-test-geheimen, key: db-wachtwoord}}
+            - {name: DATABASE_URL, value: "postgresql://erp:$(DB_WACHTWOORD)@erp-test-db:5432/erp"}
+            - {name: SEED_VERZONNEN, value: "1"}
+            - {name: DEV_LOGIN_AS, value: ""}
+          resources: &klein
+            requests: {cpu: 10m, memory: 128Mi}
+            limits: {memory: 512Mi}
+          securityContext: &beperkt
+            allowPrivilegeEscalation: false
+            capabilities: {drop: [ALL]}
+        # The test admin must be linked before anyone logs in. Does nothing once the link exists.
+        - name: koppelen
+          image: ghcr.io/the-original-group/tog-erp:test
+          imagePullPolicy: Always
+          command:
+            - sh
+            - -ec
+            - |
+              cd /app
+              id=$(node koppel.mjs lijst | awk '$1 == "ZONDER" && $3 == "Fien" { print $2; exit }')
+              if [ -n "$id" ]; then node koppel.mjs koppel "$id" fien --uitvoeren; else echo "al gekoppeld"; fi
+          env: *app-env
+          resources: *klein
+          securityContext: *beperkt
+      containers:
+        - name: erp
+          image: ghcr.io/the-original-group/tog-erp:test
+          imagePullPolicy: Always
+          ports:
+            - {name: app, containerPort: 3000}
+          env: *app-env
+          startupProbe:
+            httpGet: {path: /api/gezond, port: app}
+            periodSeconds: 2
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: {path: /api/gezond, port: app}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 20m, memory: 256Mi}
+            limits: {memory: 512Mi}
+          securityContext: *beperkt
+        - name: nep-nextcloud
+          image: ghcr.io/the-original-group/tog-erp-nep:test
+          imagePullPolicy: Always
+          ports:
+            - {name: nep, containerPort: 8080}
+          env:
+            - {name: NEP_NEXTCLOUD, value: "1"}
+            - {name: NEP_HOST, value: 0.0.0.0}
+            - {name: APP_URL, value: "https://erp-test.<secret:kv/data/shared/domains~domain>"}
+            - {name: NC_CLIENT_ID, value: rook-client}
+            - name: NC_CLIENT_SECRET
+              valueFrom: {secretKeyRef: {name: erp-test-geheimen, key: nc-client-secret}}
+            - {name: NC_GROUP, value: The Original Group}
+          readinessProbe:
+            httpGet: {path: /gezond, port: nep}
+            periodSeconds: 10
+          resources:
+            requests: {cpu: 5m, memory: 48Mi}
+            limits: {memory: 128Mi}
+          securityContext: *beperkt

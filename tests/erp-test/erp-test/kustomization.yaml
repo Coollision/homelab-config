@@ -1,0 +1,9 @@
+# ERP test environment (made-up data only). Rendered by argocd-lovely-plugin (kustomize), which resolves the
+# <secret:...> placeholders. Plain manifests instead of shared-lib: the Service must keep the name `erp-test`.
+# The Secret `erp-test-geheimen` (keys db-wachtwoord, nc-client-secret) and the IngressRoute are made by hand.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: erp-test
+resources:
+  - db.yaml
+  - app.yaml
