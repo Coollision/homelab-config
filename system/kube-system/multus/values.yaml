@@ -18,6 +18,9 @@ cni:
   # dir after every K3s upgrade, so plugins installed there vanish until Multus restarts.
   # K3s links its own plugins (flannel, portmap, bridge, etc.) here and keeps extra files.
   delegateBinDir: /var/lib/rancher/k3s/data/cni
+  # Parent of the dir above, mounted whole in kube-multus: the K3s plugins in data/cni are
+  # absolute symlinks into data/<version-hash>/bin, and Multus looks them up inside its container.
+  dataDir: /var/lib/rancher/k3s/data
   extraDelegatePlugins:
     - macvlan    # Supported: IPv4 + IPv6 on VLAN parent interfaces
     - dhcp       # Supports both DHCP (IPv4) and DHCPv6 when configured with routes

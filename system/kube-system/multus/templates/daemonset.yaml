@@ -87,8 +87,9 @@ spec:
           volumeMounts:
             - name: cni-conf
               mountPath: /host/etc/cni/net.d
-            - name: delegate-bin
-              mountPath: {{ .Values.cni.delegateBinDir }}
+            - name: k3s-data
+              mountPath: {{ .Values.cni.dataDir }}
+              readOnly: true
             - name: host-root
               mountPath: /hostroot
               mountPropagation: HostToContainer
@@ -151,6 +152,9 @@ spec:
         - name: delegate-bin
           hostPath:
             path: {{ .Values.cni.delegateBinDir }}
+        - name: k3s-data
+          hostPath:
+            path: {{ .Values.cni.dataDir }}
         - name: host-root
           hostPath:
             path: /
