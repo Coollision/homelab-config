@@ -55,7 +55,8 @@ spec:
               wget -O - "https://github.com/containernetworking/plugins/releases/download/{{ .Values.pluginsVersion }}/cni-plugins-linux-${cni_arch}-{{ .Values.pluginsVersion }}.tgz" \
                 | tar -xz -C "$tmpdir"
               {{- range .Values.cni.extraDelegatePlugins }}
-              cp "$tmpdir"/{{ . }} /host{{ $.Values.cni.delegateBinDir }}/{{ . }}
+              cp "$tmpdir"/{{ . }} /host{{ $.Values.cni.delegateBinDir }}/.{{ . }}.tmp
+              mv -f /host{{ $.Values.cni.delegateBinDir }}/.{{ . }}.tmp /host{{ $.Values.cni.delegateBinDir }}/{{ . }}
               {{- end }}
               rm -rf "$tmpdir"
           volumeMounts:

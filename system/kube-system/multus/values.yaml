@@ -14,8 +14,10 @@ cni:
   confDir: /var/lib/rancher/k3s/agent/etc/cni/net.d
   # K3s looks up the primary Multus shim here.
   shimBinDir: /var/lib/rancher/k3s/data/cni
-  # K3s ships the delegate CNI plugins (flannel, portmap, bridge, etc.) here.
-  delegateBinDir: /var/lib/rancher/k3s/data/current/bin
+  # Must be the version-independent dir. data/current points to a new, empty-of-extras
+  # dir after every K3s upgrade, so plugins installed there vanish until Multus restarts.
+  # K3s links its own plugins (flannel, portmap, bridge, etc.) here and keeps extra files.
+  delegateBinDir: /var/lib/rancher/k3s/data/cni
   extraDelegatePlugins:
     - macvlan    # Supported: IPv4 + IPv6 on VLAN parent interfaces
     - dhcp       # Supports both DHCP (IPv4) and DHCPv6 when configured with routes
