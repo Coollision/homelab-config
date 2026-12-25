@@ -109,6 +109,7 @@ Planned work that is not built yet. Pages move to their normal section once done
 | [UniFi OS 6 re-check](06-todo/unifi-os6-recheck.md) | After the console update: does UniFi's mDNS proxy still re-publish? Is `mcast_to_unicast` still needed / does the watchdog still run? |
 | [Windmill pilot](06-todo/windmill-pilot.md) | Possible n8n replacement (Go/Python): free-tier findings, RAM + isolation checks, pilot plan |
 | [Claude agent gateway](06-todo/claude-agent-gateway.md) | Claude on the cluster: a Remote Control pod for phone sessions (v1 testing, `tests` branch) plus a small always-on gateway (HA chat with tool-call passthrough experiment, transcript clean-up); operator in v2, Slack editing parked |
+| [Claude browser login](06-todo/claude-browser-login.md) | Log in to websites with Vaultwarden credentials on request: waiting for phone approval in Bitwarden Agent Access |
 
 ### 07 · Rejected
 Ideas that were looked at and deliberately not built, with the reasoning.

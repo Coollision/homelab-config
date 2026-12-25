@@ -64,6 +64,7 @@ nav:
       - 06-todo/windmill-pilot.md
       - 06-todo/claude-agent-gateway.md
       - 06-todo/claude-ssh-identity.md
+      - 06-todo/claude-browser-login.md
       - 06-todo/recurring-checks.md
       - 06-todo/future-ideas.md
   - Rejected:

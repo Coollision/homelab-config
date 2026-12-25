@@ -27,6 +27,15 @@ Its only live indexer (LimeTorrents) now runs natively in Prowlarr, see [Media s
 **How:** check Prowlarr and Radarr still search fine, then `git rm -r workload/arr-stack/disabled-jackett` and, with an explicit OK,
 delete the Jackett config volume (PVC `arr-stack-jackett-config`, Longhorn). The same goes for `disabled-flaresolverr` a few weeks later.
 
+## Phone approval in Bitwarden Agent Access {#agent-access-phone-approval}
+
+- [ ] **Next due: 2027-03-26**, then every 3 months.
+
+**Why:** [Claude browser login](claude-browser-login.md) waits for it.
+
+**How:** look at [bitwarden/agent-access#166](https://github.com/bitwarden/agent-access/issues/166) and the latest release notes.
+If approving on the phone works, follow the next steps on that page.
+
 ## NAS NVMe wear and latency, every 4 months {#nas-nvme-check}
 
 - [ ] **Next due: 2027-03-23**, then every 4 months.
