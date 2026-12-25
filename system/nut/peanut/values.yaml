@@ -31,5 +31,13 @@ resources:
     cpu: 200m
     memory: 192Mi
 
+# Keeps Traefik from routing to the pod before it listens (a 502 right after a scale-to-zero wake).
+# TCP, not HTTP: a NUT outage must not take the UI out of the Service.
+probes:
+  readiness:
+    tcpSocket:
+      port: 8080
+    periodSeconds: 2
+
 scaleToZero:
   enabled: true
