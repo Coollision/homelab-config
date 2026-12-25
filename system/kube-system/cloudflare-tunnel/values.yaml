@@ -1,3 +1,6 @@
+sablier-traefik-plugin:
+  configMapName: cloudflare-tunnel-sablier-plugin-v1.3.0
+
 traefik:
   # Resources will be named "cloudflare-tunnel-traefik"
   # Use instanceLabelOverride to distinguish this instance in labels
@@ -74,6 +77,10 @@ traefik:
 
   deployment:
     replicas: 2
+    additionalVolumes:
+      - name: sablier-plugin
+        configMap:
+          name: cloudflare-tunnel-sablier-plugin-v1.3.0
 
   affinity:
     podAntiAffinity:
@@ -100,13 +107,18 @@ traefik:
     prometheus: {}
 
   experimental:
-    plugins:
+    # Vendored source (lib/sablier-traefik-plugin), not a download: a failed download at startup
+    # silently disabled the plugin and broke every scale-to-zero route on that pod.
+    abortOnPluginFailure: true
+    localPlugins:
       # Same Sablier plugin as the internal traefik (system/kube-system/traefik) —
       # needed here too so scale-to-zero works for apps using ingress_external_secure
       # (e.g. babybuddy, which exposes both an internal and external route).
       sablier:
+        type: localPath
         moduleName: "github.com/sablierapp/sablier-traefik-plugin"
-        version: "v1.3.0"
+        mountPath: "/plugins-local/src/github.com/sablierapp/sablier-traefik-plugin"
+        volumeName: sablier-plugin
 
 # resources:
 #   requests:

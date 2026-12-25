@@ -748,6 +748,22 @@ deep-links to that dashboard to keep working.
   vendored UI chart and for the cluster-access MCP server, both of which hardcode labels
   their upstream chart gives no override for.
 
+### Scale-to-zero routes fail on some requests: Traefik plugin not loaded {#traefik-plugin-download}
+
+**Symptom:** scale-to-zero apps fail intermittently (only when the request lands on the affected Traefik pod), other
+apps work. That pod logs `invalid middleware "...-sablier@kubernetescrd" ... middleware does not exist`, and at
+startup `Plugins are disabled because an error has occurred`.
+
+**Cause (2026-12-25):** Traefik downloaded the Sablier plugin at every start. After all nodes rebooted, the
+download timed out on two pods. Traefik then disables plugins, still reports ready, and never retries.
+
+**Immediate fix:** delete the affected pod, one at a time, and check for `Plugins loaded` in the new pod's log.
+
+**Permanent fix:** the plugin source is vendored
+([Cluster housekeeping](../01-platform/cluster-housekeeping.md#sablier-scale-to-zero-for-idle-apps)), so no download is
+needed. `abortOnPluginFailure: true` makes a pod that cannot load it exit instead of serving broken routes, so a
+bad plugin update stalls the rollout while the old pods keep serving.
+
 ### MCP servers vs. scale-to-zero {#mcp-servers-vs-scale-to-zero}
 
 **The conflict:** idle-timeout scale-to-zero resets its idle clock on new incoming HTTP

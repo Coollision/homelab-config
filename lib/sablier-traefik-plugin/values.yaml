@@ -1,0 +1,4 @@
+# Must match the ConfigMap name in the parent's traefik.deployment.additionalVolumes.
+# Unique per Traefik release (both run in kube-system) and suffixed with the plugin
+# version, so an update changes the pod spec and rolls the pods.
+configMapName: sablier-traefik-plugin

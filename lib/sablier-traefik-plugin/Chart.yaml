@@ -1,0 +1,5 @@
+apiVersion: v2
+name: sablier-traefik-plugin
+description: Vendored source of the Sablier Traefik plugin, rendered as a ConfigMap so Traefik never downloads it at startup
+type: application
+version: 1.3.0

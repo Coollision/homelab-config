@@ -1,3 +1,6 @@
+sablier-traefik-plugin:
+  configMapName: traefik-sablier-plugin-v1.3.0
+
 traefik:
   commonLabels:
     app: traefik
@@ -59,6 +62,10 @@ traefik:
     - "--entryPoints.websecure.forwardedHeaders.trustedIPs=<secret:kv/data/shared/network~trusted-ips>"
   deployment:
     replicas: 2
+    additionalVolumes:
+      - name: sablier-plugin
+        configMap:
+          name: traefik-sablier-plugin-v1.3.0
   affinity:
     podAntiAffinity:
       preferredDuringSchedulingIgnoredDuringExecution:
@@ -82,12 +89,16 @@ traefik:
   metrics:
     prometheus: {}
   experimental:
-    plugins:
-      # Scale-to-zero middleware plugin. Source is fetched from github.com and
-      # compiled in-process (Yaegi) at Traefik startup — the pod needs github egress.
+    # Vendored source (lib/sablier-traefik-plugin), not a download: a failed download at startup
+    # silently disabled the plugin and broke every scale-to-zero route on that pod.
+    abortOnPluginFailure: true
+    localPlugins:
+      # Scale-to-zero middleware plugin, compiled in-process (Yaegi) at Traefik startup.
       sablier:
+        type: localPath
         moduleName: "github.com/sablierapp/sablier-traefik-plugin"
-        version: "v1.3.0"
+        mountPath: "/plugins-local/src/github.com/sablierapp/sablier-traefik-plugin"
+        volumeName: sablier-plugin
 
 # resources:
 #   requests:

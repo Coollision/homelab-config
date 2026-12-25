@@ -89,6 +89,10 @@ Almost no application in this repo hand-writes Kubernetes YAML. Instead, three t
   stack, which pre-provisions its own storage this way instead of via `shared-lib`'s
   per-app storage block.
 
+`lib/` also holds `sablier-traefik-plugin`, which is not a library chart: it renders the vendored
+plugin source as a ConfigMap and is a dependency of both Traefik charts — see
+[Cluster housekeeping](../01-platform/cluster-housekeeping.md#sablier-scale-to-zero-for-idle-apps).
+
 This "data, not code" convention is why most `workload/<app>/` and `system/<app>/`
 directories you'll open contain only `Chart.yaml` + `values.yaml` + a one-line
 `templates/app.yaml` — the actual Kubernetes shape lives once, in `lib/`, and every app
