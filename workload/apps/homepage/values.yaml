@@ -372,9 +372,9 @@ configMaps:
                 description: PXE boot menu (assets on :8080)
             - Registry:
                 icon: distribution
-                href: https://registry.<secret:kv/data/shared/domains~domain>/v2/_catalog
+                href: https://registry.<secret:kv/data/shared/domains~domain>/
                 siteMonitor: https://registry.<secret:kv/data/shared/domains~domain>/v2/
-                description: docker.io pull-through mirror (API only)
+                description: Zot image mirror (UI, pull-through for all upstreams)
             - Plex:
                 icon: plex
                 href: http://{{HOMEPAGE_VAR_GOBELIJN_IP}}:32400/web

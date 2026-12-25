@@ -4,6 +4,11 @@ speedtestExporter:
   scrapeInterval: 30m
 armexporter:
   enabled: true
+# Scrape the Zot image mirror on the NAS (its own read-only `metrics` user).
+zotMetrics:
+  enabled: true
+  target: registry.<secret:kv/data/shared/domains~domain>:443
+  password: <secret:kv/data/system/monitoring/monitoring~zot-metrics-password>
 promstack:
   prometheusOperator:
     admissionWebhooks:

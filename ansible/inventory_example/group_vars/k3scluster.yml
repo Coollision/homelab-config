@@ -11,6 +11,18 @@ k3s_version: v1.36.8+k3s1
 #     auth:
 #       username: user
 #       password: "<secret>"
+# One pull-through host for several upstreams (Zot): rewrite adds the per-upstream path prefix. Do not list the
+# upstream itself as endpoint, containerd falls back to it anyway (without the rewrite). `auth` under the upstream name
+# is used for that fallback; an entry with only `auth` holds the login for the mirror host.
+#   ghcr.io:
+#     endpoints:
+#       - https://mirror.example.internal
+#     rewrite:
+#       "^(.*)$": "ghcr/$1"
+#   mirror.example.internal:
+#     auth:
+#       username: nodes
+#       password: "<secret>"
 k3s_registries: {}
 
 systemd_dir: /etc/systemd/system

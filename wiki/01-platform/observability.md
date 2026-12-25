@@ -36,6 +36,10 @@ Prometheus is kept off the Raspberry Pi worker by a required `nodeAffinity` (`ty
 long-range queries plus scrape load are too much for it, and a drain of another node must not
 reschedule it there.
 
+**Zot image mirror (on the NAS):** scraped over HTTPS every 60s by a `ScrapeConfig` (`templates/zot-scrapeconfig.yaml`,
+toggled by `zotMetrics`) with a read-only `metrics` user; dashboard "Zot image mirror". Setup state:
+[Zot mirror plan](../06-todo/zot-registry-mirror.md).
+
 **Generic scrape-in mechanism:** any pod/service annotated `prometheus.io/scrape: "true"`
 (plus `~port`/`~path`/`~scheme`) gets auto-discovered across all namespaces except
 `kube-system`/`prom` — this is how most workload apps opt into being scraped without a

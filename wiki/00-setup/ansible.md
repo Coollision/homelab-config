@@ -86,6 +86,7 @@ ansible/playbooks/
   uplink_name.yml         # pin the primary NIC name to uplink0, one node per run (--limit), then reboot via cluster_update.yml -e node_update_force_reboot=true (see ../01-platform/networking.md#uplink-name)
   networkd_migrate.yml    # ifupdown -> systemd-networkd, one node per run (--limit), phased (see ../01-platform/networking.md#network-stack)
   gpu_check.yml           # no-change iGPU smoke test (render node, GuC/HuC firmware from the kernel journal, container vainfo), run after kernel updates; passing on both minis since 2026-11-01
+  k3s_registries.yml      # only registries.yaml (image mirrors), one node at a time, no drain; waits for pods + Longhorn
   k3s_setup.yml           # k3s_pre → vlan_trunk → k3s_master → k3s_worker; soft lock check, refuses a k3s downgrade (-e k3s_allow_downgrade=true), restarts k3s only via handlers (binary/config changed), workers serial: 1
   dns.yml                 # DNS record injection (run AFTER Technitium is live)
   setup-ssh-keys.yml      # add the ssh key (-e setup_ssh_key_exclusive=true to drop the others)

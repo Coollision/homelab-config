@@ -2,8 +2,10 @@
 
 [← Back to Home](../Home.md) · Parent: [Registry mirror](registry-mirror.md) · Rejected alternative: [Spegel](../07-rejected/spegel-embedded-registry.md) · Related: [Ansible](../00-setup/ansible.md), [k3s tuning](k3s-tuning.md)
 
-> **Status (2026-11-03):** plan only, nothing built. Details below come from Zot's published docs and k3s
-> community write-ups, not from a test on this cluster; everything marked *verify* must be checked first.
+> **Status (2026-12-25):** laptop spike done for ghcr (Zot v2.1.24), results under [Phases](#phases). Zot runs on
+> the NAS on port 5050 behind the existing mirror URL, so all nodes already use it for docker.io. ghcr, quay and the rest
+> go through it on one worker; the other nodes still pull those direct. The old `registry:2` (7777) is kept for rollback.
+> Everything marked *verify* must still be checked.
 
 ## Goal
 
@@ -17,7 +19,7 @@ One small, always-on service on the NAS that caches every image the cluster pull
 - registry tokens live in one place instead of in plaintext on every node;
 - docker.io rate limits stop mattering.
 
-Non-goals: a UI, quotas, vulnerability scanning, replacing kube-fledged on its own (see
+Non-goals: quotas, vulnerability scanning, replacing kube-fledged on its own (see
 [the kube-fledged question](registry-mirror.md)), pushing our own images.
 
 ## Why Zot
@@ -41,76 +43,121 @@ kubelet/containerd ──► registries.yaml mirror (per upstream, same host, re
 
 | Upstream | Zot path prefix | Notes |
 |---|---|---|
-| docker.io | `/docker` | replaces today's separate `registry:2` |
+| docker.io | *(none)* | same paths as today's `registry:2`, so the nodes need no change; excludes the prefixes below |
 | ghcr.io | `/ghcr` | needs the token currently written to the nodes |
 | quay.io | `/quay` | anonymous |
 | registry.k8s.io | `/k8s` | anonymous; also serves `k8s.gcr.io` redirects |
 | public.ecr.aws | `/ecr` | anonymous |
 | registry.gitlab.com | `/gitlab` | needs the GitLab token |
 
-## Zot configuration sketch
+## Spike configuration (ghcr only)
 
-Concept only; field names from Zot's mirroring docs, *verify* against the pinned version.
+Accepted by `zot verify` on v2.1.24. Run with `zot serve config.json`; sync needs the full binary/image, not `-minimal`.
 
 ```json
 {
-  "storage": { "rootDirectory": "/var/lib/zot", "gc": true },
-  "http": { "address": "0.0.0.0", "port": "5000", "compat": ["docker2s2"] },
+  "distSpecVersion": "1.1.1",
+  "storage": {
+    "rootDirectory": "/var/lib/zot",
+    "gc": true,
+    "gcDelay": "2h",
+    "retention": {
+      "policies": [
+        { "repositories": ["**"], "deleteReferrers": false, "deleteUntagged": false,
+          "keepTags": [{ "patterns": [".*"] }] }
+      ]
+    }
+  },
+  "http": { "address": "127.0.0.1", "port": "5055", "writeTimeout": "30m", "compat": ["docker2s2"] },
+  "log": { "level": "info" },
   "extensions": {
     "sync": {
       "enable": true,
-      "credentialsFile": "/etc/zot/credentials.json",
       "registries": [
-        { "urls": ["https://ghcr.io"],
-          "content": [{ "prefix": "**", "destination": "/ghcr" }],
-          "onDemand": true, "tlsVerify": true,
-          "maxRetries": 3, "retryDelay": "5s" }
+        { "urls": ["https://ghcr.io"], "onDemand": true, "stream": true, "tlsVerify": true,
+          "syncTimeout": "10m",
+          "content": [{ "prefix": "**", "destination": "/ghcr" }] }
       ]
     }
   }
 }
 ```
 
-One `registries` entry per upstream in the table above. `credentialsFile` holds the ghcr and GitLab logins
-(JSON keyed by registry host); it is a Secret on the NAS, never in git.
+- `writeTimeout` matters: with the 60 s default the first cold pull of a large image is cut off (seen with Home
+  Assistant). Zot by default only answers once the whole image is synced.
+- `stream: true` passes layers on while they download. It cannot be combined with `maxRetries`/`retryDelay`.
+- `deleteUntagged: false` matters: the default removes untagged manifests, which includes images pulled by digest.
+- On the NAS: one `registries` entry per upstream, `manifestCheckTimeout: 20s` (5 s gave false 404s on a busy line),
+  `maxConcurrentStreams: 128`, listening on `0.0.0.0`, and
+  `extensions.sync.credentialsFile` (JSON keyed by registry host, holds the ghcr and GitLab logins, never in git).
+
+## Credentials
+
+Zot becomes the only place for the **upstream** pull credentials used by the nodes. Two consequences:
+
+- **Zot needs its own access control.** It serves private images with its own token, so without auth anyone who can
+  reach it can pull them. Use a read-only Zot login on the nodes (`configs.<mirror-host>.auth`), or restrict access
+  to the node subnets.
+- **No fallback for private images** once the upstream tokens leave the nodes: with the mirror down, only public
+  images can still be pulled directly.
+
+Out of scope: keel keeps its own registry secret (it polls upstream registries itself).
 
 ## Client side (k3s) changes
 
-Today `ansible/roles/k3s_pre/templates/registries.yaml.j2` renders only `endpoints` and `auth` per registry.
-It has **no `rewrite` support**, so the plan needs a small template change:
+`ansible/roles/k3s_pre/templates/registries.yaml.j2` supports an optional `rewrite:` map and `auth`-only entries (for the
+mirror host). The private inventory holds a prepared, inactive `k3s_registries_zot`; one node is switched with
+`k3s_registries: "{{ k3s_registries_zot }}"` in its host_vars.
 
-- Extend the template to emit an optional `rewrite:` map per registry.
 - In the `k3s_registries` group var, point each upstream at the mirror host with a rewrite so the request gets the
-  right Zot prefix, and keep the original upstream as a second endpoint so pulls fall back if the mirror is down:
-  - endpoints: mirror first, upstream second
+  right Zot prefix. List only the mirror: containerd always tries the default upstream last, without rewrites, unless
+  `--disable-default-registry-endpoint` is set ([k3s docs](https://docs.k3s.io/installation/private-registry)):
+  - endpoints: mirror only
   - rewrite: `"^(.*)$": "ghcr/$1"` (per upstream prefix)
-- Remove the `auth` blocks from the nodes once Zot holds the credentials, then rotate those tokens.
+- Replace the upstream `auth` blocks on the nodes with the Zot login once Zot holds the credentials, then rotate
+  those tokens (see [Credentials](#credentials)).
 
-*Verify*: the exact k3s key names (`endpoint` vs `endpoints`), that `rewrite` applies only to the mirror endpoint
-and not to the fallback, and that library images on docker.io (`library/alpine`) map to the right path.
+The k3s key is `endpoint`; `endpoints` is only our Ansible variable name. *Verify* that library
+images on docker.io (`library/alpine`) map to the right path.
 
 ## Phases
 
-1. **Spike on a laptop or the NAS, no cluster impact.**
-   - [ ] Run Zot with one entry (ghcr) and pull the Home Assistant image through it; time cold vs warm.
-   - [ ] Measure idle RAM and RAM during the 660 MB pull.
-   - [ ] Confirm what the client sees when upstream is unreachable and the image is **not** cached, and when it
-         **is** cached (the offline case).
-   - [ ] Confirm retention: pulled images must stay indefinitely, so check `gc`/retention defaults and set them
-         explicitly (a mirror that evicts is useless offline).
+1. **Spike on a laptop, no cluster impact.** Done 2026-12-25, native macOS binary, plain HTTP on localhost:
+   - [x] Home Assistant image (692 MB, amd64) in streaming mode: 175 s cold over the laptop's internet link, 0.7 s
+         warm on localhost. LAN speed to a node is not measured yet.
+   - [x] RAM in blocking mode: 98 MB idle, 112 MB peak during the pull. Streaming: 71 MB right after the pull.
+   - [x] Upstream unreachable: a cached image is still served (6 s delay before the first answer, 10 s with
+         retries); an uncached image gives a 503.
+   - [x] Only the requested architecture is cached, so pre-warm both amd64 and arm64.
+   - [ ] Try `manifestCheckTimeout` to shorten the offline delay.
 2. **Deploy properly on the NAS.**
-   - [ ] Container with a pinned image tag (Renovate-managed), data volume sized for the real working set
+   - [x] Container `zot` (v2.1.24, 1 GB memory limit) in the NAS docker compose, config and data in a `zot` folder next to it.
+   - [x] Reverse-proxy target switched from port 7777 to 5050 (rollback: switch it back), same URL. Test pulls from an
+         amd64 node and the Pi went through Zot.
+   - [ ] Renovate cannot see the NAS compose: decide how the tag gets bumped. Size the data volume for the working set
          (measure with a `crictl images` total across nodes first), restart policy, healthcheck.
    - [ ] Reverse-proxy host and TLS (cert must be trusted by the nodes; same trust path as the current mirror).
    - [ ] Credentials file stored on the NAS, backed up with the NAS config, not in git.
-3. **Add all upstreams, still unused.** One entry per upstream; test each by hand with `crictl pull` against the
-   mirror URL from a node.
-4. **Switch one upstream on one node.**
-   - [ ] Ansible change for the template (`rewrite`), `--check --diff` on one node, **without printing the diff**
-         (tokens). Drain the node, apply, uncordon, wait for Longhorn healthy.
-   - [ ] Cold pull on the drained node, compare to the direct-ghcr baseline (~85 s for HA).
-   - [ ] Stop Zot on purpose and confirm the fallback to the real upstream works for that registry.
-5. **Roll out to all nodes**, one at a time, same drain / Longhorn-healthy routine.
+3. **Add all upstreams, still unused.**
+   - [x] The six from the table plus lscr.io (`/lscr`), gcr.io (`/gcr`) and one gitea (`/gitea-baerentsen`).
+         `ecr-public.aws.com` uses the `/ecr` prefix.
+   - [x] ghcr, GitLab and Docker Hub logins in `credentials.json` on the NAS. `ghcr/**` and `gitlab/**` need the
+         read-only Zot user `nodes` (password in Vault `homelab-env/zot_node_pass`); the rest is readable anonymously.
+         No runtime dependency on Vault: Zot and the nodes read local files.
+   - [x] Web UI on (`search` + `ui` extensions); about 170 MB process RSS while warming.
+   - [x] Metrics: scraped by Prometheus (`zotMetrics` in `system/monitoring/monitoring`), dashboard "Zot image mirror".
+   - [x] Pinned to one core with low CPU priority: the NAS also runs the k3s VM worker, and DSM has no CPU quota support.
+   - [ ] Retention: keep the 3 most recently pulled versions per image (tags and digests). Runs with `dryRun: true`; check
+         the log, then set it to `false`. Zot rules are OR, so "3 versions and pulled last month" is not possible.
+   - [ ] Cache warm-up with all images in the cluster (amd64 + arm64): stopped at 32 of 124 on 2026-12-25 because the NAS
+         and the VM worker were overloaded. Redo it at a quiet moment, one image at a time.
+4. **Switch one node (all upstreams).** Done 2026-12-25 on one amd64 worker with `playbooks/k3s_registries.yml`, which
+   only touches `registries.yaml`:
+   - [x] No pod restarts. Pulls from docker.io, ghcr (public and private), quay, registry.k8s.io, ecr, lscr and gcr went
+         through Zot. Not tested: a private GitLab image.
+   - [x] With Zot stopped, a public image still pulled straight from upstream.
+   - [ ] Cold and warm pull of the Home Assistant image on a node, compared to the direct-ghcr baseline (~85 s).
+5. **Roll out to all nodes**, one at a time, no drain, waiting for Ready and Longhorn healthy in between.
 6. **Clean up.**
    - [ ] Remove the old `registry:2` docker.io container once docker.io goes through Zot.
    - [ ] Remove the node-side tokens and rotate the ghcr/GitLab tokens.
@@ -123,12 +170,13 @@ and not to the fallback, and that library images on docker.io (`library/alpine`)
 
 | Risk / question | Mitigation or check |
 |---|---|
-| NAS becomes a dependency for every pull | upstream stays as second endpoint; test the fallback explicitly |
+| NAS becomes a dependency for every pull | containerd falls back to the default upstream (public images only once node tokens are gone); test it explicitly |
 | Mirror down **and** internet down | only previously cached images work, so pre-warm the critical set |
 | Cache grows without bound | measure working set; set retention; monitor volume usage with an alert |
 | Image digests or media types change through the proxy | pin a Zot version that preserves upstream digests (v2.1.22+ per docs); keep `docker2s2` compat if needed, *verify* |
 | Rewrite rules mis-map `library/` images or multi-segment repos | test every upstream with a real pull before touching nodes |
-| Restarting k3s on a node kills all its pods | drain one node at a time, wait for Longhorn healthy |
+| k3s restart disturbs a node | `KillMode=process` keeps pods running; one node at a time, wait for Ready and Longhorn healthy |
+| Private images readable by anyone who reaches Zot | read-only login for the nodes or a subnet restriction |
 | Chicken-and-egg: Zot's own image is pulled from upstream | it runs on the NAS, outside the cluster; pin and keep a local copy |
 | Slow first pull (NAS fetches, then serves) | expected; first pull through the mirror is not faster than direct |
 | Zot memory on the NAS | measure in the spike; set a container memory limit |
@@ -143,6 +191,5 @@ and not to the fallback, and that library images on docker.io (`library/alpine`)
 
 ## Rough effort and downtime
 
-- Spike plus deploy: an evening. Rollout: 3-4 nodes, each ~5-10 min of drain, k3s restart and Longhorn settle,
-  so 30-60 min total, done one node at a time. Pods on a drained node reschedule; apps with a single replica
-  and an RWO volume are down for the move. Rollback is the same procedure with the original `registries.yaml`.
+- Rollout: per node a k3s restart without drain, then wait for Ready and Longhorn healthy. Running pods are not
+  affected. Rollback is the same procedure with the original `registries.yaml`.

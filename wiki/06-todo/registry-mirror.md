@@ -2,13 +2,13 @@
 
 [← Back to Home](../Home.md) · Related: [Cluster housekeeping](../01-platform/cluster-housekeeping.md) · [Ansible](../00-setup/ansible.md)
 
-> **Status (2026-11-03):** direction chosen (NAS mirror per upstream), nothing built. Delete this page once a mirror covers the registries below.
+> **Status (2026-12-25):** direction chosen (Zot on the NAS), Zot serves docker.io for all nodes; the other registries still go direct. Delete this page once a mirror covers the registries below.
 
 ## Today
 
 - k3s nodes get `/etc/rancher/k3s/registries.yaml` from `ansible/roles/k3s_pre/templates/registries.yaml.j2`,
   driven by the `k3s_registries` variable.
-- `docker.io` is mirrored to a pull-through cache on the NAS (a plain `registry:2`, which can proxy only **one**
+- `docker.io` is mirrored to Zot on the NAS (until 2026-12-25 a plain `registry:2`, which can proxy only **one**
   upstream).
 - `ghcr.io` and `registry.gitlab.com` go straight to the internet with a token written into each node's file.
   `registry.k8s.io`, `quay.io` and `ecr-public.aws.com` are not configured at all.
