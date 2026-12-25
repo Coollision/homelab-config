@@ -65,9 +65,10 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
   lowers the chance of a prompt injection working, it does not prevent it.
 - Home Assistant: the whole config volume is mounted read-write at `/ha-config`, and `ha-mcp` runs over stdio from the
   session image (the deployed ha-mcp is OAuth-only, a headless session cannot use it). Files are owned by uid 1000.
-- Browser: sessions get the `playwright` MCP server (`tests/claude/playwright-mcp`), for public web pages only. It has no
-  login; its NetworkPolicy admits session pods only and blocks internal addresses. Tools that run code or upload are denied.
-  Lookups go through the `web-lookup` agent (Haiku, browser tools only), written by the session wrapper.
+- Browsers (`tests/claude/playwright-mcp`): `playwright` opens public web pages only, `playwright-intern` opens what the
+  internal Traefik publishes only. Kept apart so that a public page cannot reach an internal app. They have no login; their
+  NetworkPolicies admit session pods only. Tools that run code or upload are denied. Logging in is allowed on `erp-test` only
+  (test accounts). Public lookups go through the `web-lookup` agent (Haiku, browser tools only), written by the session wrapper.
 - Only removals (`ha_remove_*`) and `kubectl delete ns|pv|pvc|volumes.longhorn.io` ask for approval on the phone.
 - Update runners before 2027-02-16 (auto mode server checks), see the deploy docs.
 

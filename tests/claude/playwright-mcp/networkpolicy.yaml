@@ -1,5 +1,5 @@
 # The MCP server has no login of its own: this policy is the access control. Only Claude session pods get in, and the
-# browser gets out to the public internet and the erp-test app only (no other pods, services, nodes, home network or own WAN address).
+# browser gets out to the public internet only (no pods, services, nodes, home network or own WAN address).
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata: {name: playwright-mcp, namespace: claude}
@@ -16,13 +16,32 @@ spec:
         - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
           podSelector: {matchLabels: {k8s-app: kube-dns}}
       ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
-    # The one internal app the browser may open, approved by the owner: a throwaway test app with made-up data.
-    - to:
-        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: erp-test}}
-          podSelector: {matchLabels: {app: erp-test}}
-      ports: [{protocol: TCP, port: 3000}]
     - to:
         - ipBlock:
             cidr: 0.0.0.0/0
             except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16, 127.0.0.0/8, "<secret:kv/data/workload/claude~wan_ip>/32"]
       ports: [{protocol: TCP, port: 443}, {protocol: TCP, port: 80}]
+---
+# Second browser, for internal sites only: everything published on the internal Traefik, and no internet. Kept apart from
+# the public browser so that a public web page can never reach an internal app through it.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: playwright-mcp-intern, namespace: claude}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: playwright-mcp-intern}}
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: claude-runners}}
+          podSelector: {matchLabels: {app: claude-session}}
+      ports: [{protocol: TCP, port: 8931}]
+  egress:
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {k8s-app: kube-dns}}
+      ports: [{protocol: UDP, port: 53}, {protocol: TCP, port: 53}]
+    # Pod ports of the internal Traefik (web and websecure): the policy is evaluated after the Service address is resolved.
+    - to:
+        - namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
+          podSelector: {matchLabels: {app.kubernetes.io/instance: traefik-kube-system}}
+      ports: [{protocol: TCP, port: 8000}, {protocol: TCP, port: 8443}]
