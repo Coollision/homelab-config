@@ -88,20 +88,48 @@ caused evictions.
 
 ### Scheduling tiers
 
-| Tier | `priorityClassName` | Apps |
-|---|---|---|
-| critical (1000) | `homelab-critical` | Home Assistant, Mosquitto, Zigbee2MQTT, Matter server, Thread border router, Technitium, Vault, `smarthome-db-pg` |
-| default (0) | none | everything else |
-| low (-10) | `homelab-low` | arr-stack apps, echo |
-| runners (-100) | `claude-session` | Claude session jobs (defined outside this chart) |
+Every pod has a priority. It decides three things: which pod the descheduler moves first on an overloaded
+node, which pod the scheduler may push out when another one fits nowhere (preemption), and which pod the
+kubelet evicts first under memory or disk pressure. **A pod without a class has priority 0**, so there are
+three homelab tiers with only two classes to assign:
 
+| Tier | Priority | `priorityClassName` | May preempt | Apps |
+|---|---|---|---|---|
+| system | 1e9 and up | `system-node-critical`, `system-cluster-critical`, `longhorn-critical` | yes | set by k3s and the charts themselves: CoreDNS, Traefik, Longhorn, CNI. Never descheduled |
+| critical | 1000 | `homelab-critical` | yes | Home Assistant, Mosquitto, Zigbee2MQTT, Matter server, Thread border router, Technitium, Vault, `smarthome-db-pg` |
+| default | 0 | none | yes | everything else, including charts we do not own (ArgoCD, monitoring, cert-manager) |
+| low | -10 | `homelab-low` | no | arr-stack apps, echo |
+| runners | -100 | `claude-session` | no | Claude session jobs (defined on the `tests` branch) |
+
+**Which tier for a new app**
+
+- Leave it unset unless there is a reason. The default tier is the safe one: forgetting the line never makes
+  an app easier to push out.
+- `homelab-critical`: the house stops working without it (home control, DNS, secrets), or it is pinned to one
+  node and must be able to claim its place there.
+- `homelab-low`: nobody notices a restart, and it may be pushed out to make room (media, test apps).
+
+**How to set it**
+
+- shared-lib apps: `priorityClassName: homelab-critical` (or `homelab-low`) at the top level of `values.yaml`.
+- CNPG clusters: `spec.priorityClassName` in `cluster.yaml`.
+- Third-party charts: the chart's own value (Vault: `vault.server.priorityClassName`).
+- The classes live in `system/kube-system/node-feature-discovery-descheduler/templates/priorityclasses.yaml`.
+
+**Rules and consequences**
+
+- Changing a pod's class restarts it. A class must exist before a pod uses it, or the pod is rejected.
+- `value` and `preemptionPolicy` of a class are immutable: changing them means delete and recreate.
+- No class is `globalDefault`. That would silently reclassify every pod of every chart, also the ones not
+  managed here.
 - Within one overloaded node the descheduler evicts lowest priority first, then BestEffort, Burstable,
   Guaranteed. There is no ordering across nodes, and a critical pod is still evicted when nothing lower is
-  evictable (too young, does not fit elsewhere, PDB).
+  evictable (too young, does not fit elsewhere, PDB). Longhorn share-managers and pods labelled
+  `preventDeschedule: "true"` are never evicted.
 - `homelab-critical` may preempt lower pods when it fits on no node (several of its apps are pinned to one
-  node). `homelab-low` has `preemptionPolicy: Never`. Any pending pod of priority 0 or higher, CI runners
-  included, can preempt `homelab-low` pods: the media stack is the first to make room.
-- Traefik and CoreDNS are `system-cluster-critical`: never descheduled. CNPG primaries are held by their PDB.
+  node). Any pending pod of priority 0 or higher, CI runners included, can preempt `homelab-low` pods: the
+  media stack is the first to make room. `homelab-low` and `claude-session` never preempt.
+- CNPG primaries are additionally held by their PDB.
 - `avoidSlowNodes: true` (shared-lib; the CNPG clusters use `spec.affinity.nodeAffinity`) is a soft
   preference against `type=rpi` nodes. It only acts when a pod is scheduled and does not move running pods.
 
