@@ -38,6 +38,16 @@ gha-runner-scale-set:
           labelSelector:
             matchLabels:
               app: original-group-runner
+      # Prefer the mini PCs; the small VM node takes the overflow. Soft for the same reason.
+      affinity:
+        nodeAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - weight: 100
+              preference:
+                matchExpressions:
+                  - key: type
+                    operator: In
+                    values: ["mini"]
       # Org workflows assume x86; worker-red is arm64.
       nodeSelector:
         kubernetes.io/arch: amd64
