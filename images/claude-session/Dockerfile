@@ -5,21 +5,21 @@
 FROM node:22.24.0-bookworm
 
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
-ARG CLAUDE_VERSION=2.1.355
+ARG CLAUDE_VERSION=2.1.358
 # renovate: datasource=pypi depName=ha-mcp
 ARG HA_MCP_VERSION=9.5.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
-ARG KUBECTL_VERSION=v1.36.6
+ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=helm/helm
-ARG HELM_VERSION=v4.2.4
+ARG HELM_VERSION=v4.3.3
 # renovate: datasource=github-releases depName=kubernetes-sigs/kustomize extractVersion=^kustomize/(?<version>.+)$
 ARG KUSTOMIZE_VERSION=v5.8.3
 # renovate: datasource=github-releases depName=mikefarah/yq
-ARG YQ_VERSION=v4.53.6
+ARG YQ_VERSION=v4.55.1
 # renovate: datasource=github-releases depName=jqlang/jq versioning=regex:^jq-(?<major>\d+)\.(?<minor>\d+)(\.(?<patch>\d+))?$
 ARG JQ_VERSION=jq-1.8.2
 # renovate: datasource=github-releases depName=argoproj/argo-cd
-ARG ARGOCD_VERSION=v3.5.1
+ARG ARGOCD_VERSION=v3.6.7
 # renovate: datasource=github-releases depName=cli/cli extractVersion=^v(?<version>.+)$
 ARG GH_CLI_VERSION=2.108.0
 # renovate: datasource=github-releases depName=hashicorp/vault extractVersion=^v(?<version>.+)$
@@ -29,7 +29,7 @@ ARG WEBSOCAT_VERSION=1.14.2
 # renovate: datasource=github-releases depName=astral-sh/uv
 ARG UV_VERSION=0.14.0
 # renovate: datasource=pypi depName=ansible-core
-ARG ANSIBLE_CORE_VERSION=2.19.15
+ARG ANSIBLE_CORE_VERSION=2.22.1
 # renovate: datasource=pypi depName=yamllint
 ARG YAMLLINT_VERSION=1.38.0
 # renovate: datasource=pypi depName=websockets
