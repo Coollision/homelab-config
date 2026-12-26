@@ -66,17 +66,15 @@ data:
           labels: {app: claude-session}
         spec:
           restartPolicy: Never
-          # Sessions are the first thing to evict, and stay off the node that runs cluster DNS when they can.
+          # Sessions are the first thing to evict. Spread them over the nodes when possible: without this they pile up on
+          # the node with the fewest requests, which is the small VM.
           priorityClassName: claude-session
           terminationGracePeriodSeconds: 120
-          affinity:
-            podAntiAffinity:
-              preferredDuringSchedulingIgnoredDuringExecution:
-                - weight: 100
-                  podAffinityTerm:
-                    namespaceSelector: {matchLabels: {kubernetes.io/metadata.name: kube-system}}
-                    labelSelector: {matchLabels: {k8s-app: kube-dns}}
-                    topologyKey: kubernetes.io/hostname
+          topologySpreadConstraints:
+            - maxSkew: 1
+              topologyKey: kubernetes.io/hostname
+              whenUnsatisfiable: ScheduleAnyway
+              labelSelector: {matchLabels: {app: claude-session}}
           serviceAccountName: claude-session
           automountServiceAccountToken: true
           enableServiceLinks: false
@@ -109,7 +107,7 @@ data:
                 readOnlyRootFilesystem: true
                 capabilities: {drop: [ALL]}
               resources:
-                requests: {cpu: 250m, memory: 512Mi}
+                requests: {cpu: 400m, memory: 512Mi}
                 limits: {cpu: "2", memory: 2Gi}
               volumeMounts:
                 - {name: workspace, mountPath: /workspace}
