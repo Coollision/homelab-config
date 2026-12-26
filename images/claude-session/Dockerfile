@@ -7,7 +7,7 @@ FROM node:22.24.0-bookworm
 # renovate: datasource=npm depName=@anthropic-ai/claude-code
 ARG CLAUDE_VERSION=2.1.358
 # renovate: datasource=pypi depName=ha-mcp
-ARG HA_MCP_VERSION=9.5.0
+ARG HA_MCP_VERSION=10.0.0
 # renovate: datasource=github-releases depName=kubernetes/kubernetes
 ARG KUBECTL_VERSION=v1.38.0
 # renovate: datasource=github-releases depName=helm/helm
