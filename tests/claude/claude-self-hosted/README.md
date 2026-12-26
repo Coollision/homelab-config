@@ -36,7 +36,7 @@ To pin or roll back, set `RUNNER_IMAGE` and the orchestrator `image` to a `sha-<
 
 ## Capacity
 
-At most 10 session pods (`MAX_RUNNERS`), low priority, spread over the amd64 nodes when possible (on 2026-12-26 seven of
+At most 10 session pods (`MAX_RUNNERS`), low priority, spread over the amd64 nodes with a preference for the mini PCs (on 2026-12-26 seven of
 them piled up on the small VM and it went NotReady). Each requests 400m CPU (300-700m measured while working) and 512Mi,
 and is limited to 2 cores and 2Gi (measured memory peaks are mostly 300-600Mi, outliers above 1Gi). The ResourceQuota
 (8Gi requested, 24Gi limit) is only a backstop above that.

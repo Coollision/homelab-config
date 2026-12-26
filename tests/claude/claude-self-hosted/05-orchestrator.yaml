@@ -70,6 +70,13 @@ data:
           # the node with the fewest requests, which is the small VM.
           priorityClassName: claude-session
           terminationGracePeriodSeconds: 120
+          # Prefer the mini PCs; the small VM takes the overflow. Soft, so nothing stays Pending.
+          affinity:
+            nodeAffinity:
+              preferredDuringSchedulingIgnoredDuringExecution:
+                - weight: 100
+                  preference:
+                    matchExpressions: [{key: type, operator: In, values: [mini]}]
           topologySpreadConstraints:
             - maxSkew: 1
               topologyKey: kubernetes.io/hostname
