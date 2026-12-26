@@ -4,7 +4,7 @@ statefulset:
     repository: ghcr.io/music-assistant/server
     # Pin a stable tag (2.11.x since 2.11.1; the 2.11.0 betas had a Sonos regression). A downgrade after a database
     # migration is unsafe: back up /data (Longhorn snapshot) before bumping, see wiki/03-media-stack/music.md.
-    tag: 2.11.1
+    tag: 2.11.2
   ports:
     web: 8095
     # Stream server: plain HTTP, no auth, by design. Sonos pulls audio from it, on the VLAN 5 leg below.
