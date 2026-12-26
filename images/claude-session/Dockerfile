@@ -67,7 +67,7 @@ RUN set -eu; cd /tmp; \
 ENV UV_LINK_MODE=copy UV_PYTHON_INSTALL_DIR=/opt/uv/python ANSIBLE_COLLECTIONS_PATH=/opt/ansible/collections
 COPY ansible/requirements.yml /tmp/requirements.yml
 RUN set -eu; \
-  uv venv --python /usr/bin/python3 /opt/venv; \
+  uv venv --python 3.14 /opt/venv; \
   uv pip install --no-cache --python /opt/venv/bin/python3 \
     "ansible-core==${ANSIBLE_CORE_VERSION}" "yamllint==${YAMLLINT_VERSION}" "websockets==${WEBSOCKETS_VERSION}" \
     "paho-mqtt==${PAHO_MQTT_VERSION}" "pyyaml==${PYYAML_VERSION}" "requests==${REQUESTS_VERSION}"; \
