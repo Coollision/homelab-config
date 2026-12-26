@@ -6,7 +6,7 @@ deployment:
     # maintained fork of sapcc/mosquitto-exporter, whose last release (0.8.0, 2021) hangs on old values after a broker
     # restart, see wiki/06-todo/mosquitto-modernization.md
     repository: ghcr.io/d0ugal/mosquitto-exporter
-    tag: "v0.2.76"
+    tag: "v0.2.77"
   ports:
     metrics: 9234
 
