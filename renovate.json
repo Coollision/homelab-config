@@ -71,6 +71,24 @@
       "allowedVersions": "<13"
     },
     {
+      "description": "linuxserver images carry old numeric tags (build numbers, dates) that sort above the real versions. Raise a cap when upstream gets there. Lidarr: old tags from 8.1.2135",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["linuxserver/lidarr"],
+      "allowedVersions": "<8"
+    },
+    {
+      "description": "qBittorrent: old tags from 14.3.9 (see Lidarr)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["linuxserver/qbittorrent"],
+      "allowedVersions": "<14"
+    },
+    {
+      "description": "Tautulli: old tags from 114 and 2021.x (see Lidarr)",
+      "matchDatasources": ["docker"],
+      "matchPackageNames": ["linuxserver/tautulli"],
+      "allowedVersions": "<100"
+    },
+    {
       "description": "whisper Wyoming bridge - its script runs on this image's wyoming package; bumps need a manual test and must not automerge",
       "matchPackageNames": ["rhasspy/wyoming-whisper"],
       "automerge": false,

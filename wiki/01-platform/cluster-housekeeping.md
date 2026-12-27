@@ -11,11 +11,13 @@ chart) behind basic auth. Until 2026-12 it ran the `fardjad/keel` fork, chosen i
 because upstream had no arm64 image; upstream has been multi-arch since 0.22 and the fork is
 unmaintained. Its ClusterRole has no `secrets` rule: registry credentials come from the
 `keel-pull-secrets` environment variable. It's the mechanism behind any chart using a
-`latest`/floating image tag with a `keel:` policy block (the self-built apps,
-mobileraker-companion and Tautulli) — those get force-updated on a schedule rather than waiting
-for a Renovate PR. Tautulli stays here on purpose: `linuxserver/tautulli` carries legacy numeric
-tags (`114`-`133`, `2021.12.16`) that sort above `2.x`, so a pinned version makes Renovate propose
-bogus major updates.
+`latest`/floating image tag with a `keel:` policy block (the self-built apps and
+mobileraker-companion) — those get force-updated on a schedule rather than waiting for a Renovate PR.
+
+Some `linuxserver/*` images carry old numeric tags (Tautulli `114`-`133` and `2021.12.16`, Lidarr
+`8.1.2135`, qBittorrent `14.3.9` and `20.04.1`) that sort above the real versions, so Renovate proposes
+years-old images as major updates. `allowedVersions` in `renovate.json` caps those three; add a rule when
+another one shows up, and raise the cap when upstream reaches it.
 
 The Helm provider is off (ArgoCD deploys everything) and the default poll is every 5 minutes.
 
