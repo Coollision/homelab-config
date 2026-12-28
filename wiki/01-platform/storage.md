@@ -18,7 +18,7 @@ means a 3-replica volume puts **exactly one replica per node**, maximizing redun
 also meaning storage load is spread evenly regardless of which node is "supposed to" be
 the storage node (see [Known Issues → memory topology](../05-operations/known-issues.md#node-memory-asymmetry)
 for the consequence of this on the control-plane node). Recurring jobs are declared in the
-chart, not left as upstream defaults: 2-hourly snapshots, daily backups (02:00, 7
+chart, not left as upstream defaults: 2-hourly snapshots (odd hours at :15), daily backups (02:00, 7
 kept), weekly backups (Sunday 00:30, 4 kept), a daily system-backup, a weekly filesystem-trim
 and a daily `snapshot-cleanup` (04:30) that only purges system-generated and removable snapshots.
 `snapshot-2h` retains 24, so snapshot history reaches back 48 hours. (Until 2026-12 the cleanup

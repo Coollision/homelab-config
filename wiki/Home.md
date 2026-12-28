@@ -111,6 +111,7 @@ Planned work that is not built yet. Pages move to their normal section once done
 | [Claude agent gateway](06-todo/claude-agent-gateway.md) | Claude on the cluster: a Remote Control pod for phone sessions (v1 testing, `tests` branch) plus a small always-on gateway (HA chat with tool-call passthrough experiment, transcript clean-up); operator in v2, Slack editing parked |
 | [Claude browser login](06-todo/claude-browser-login.md) | Log in to websites with Vaultwarden credentials on request: waiting for phone approval in Bitwarden Agent Access |
 | [Internal HTTPS and SSH keys](06-todo/internal-https-ssh-keys.md) | HTTPS for the last HTTP-only UIs (Vault, monitoring, Traefik, Tautulli); personal SSH keys in Vaultwarden, still distributed by Ansible |
+| [Remote site packet loss](06-todo/remote-nas-night-load.md) | Nightly Hyper Backup probably fills the site link, so the remote NAS looks unreachable; update the PC inventory after the Pi worker pod limit change; volumes backed up twice |
 
 ### 07 · Rejected
 Ideas that were looked at and deliberately not built, with the reasoning.

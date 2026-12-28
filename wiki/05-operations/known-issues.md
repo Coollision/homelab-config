@@ -176,19 +176,33 @@ from the cluster) says `timeouted waiting for the the snapshot snapshot-<uuid> o
 repeated by every run for ~24 h (3 retries × ~33 min each), always naming the **same** snapshot UUID. All other
 volumes snapshot fine and nothing looks wrong in the Longhorn UI.
 
-**Root cause:** `snapshot-2h` (every even hour) and `snapshot-cleanup` (`snapshot-delete`, retain 0) fired in the
+**Root cause:** `snapshot-2h` (then at every even hour) and `snapshot-cleanup` (`snapshot-delete`, retain 0) fired in the
 same second. `snapshot-2h` created a snapshot for the volume 1.3 s before the cleanup job started deleting
 snapshots on that volume, and the new snapshot never became ready. Every later `snapshot-2h` run then waited on
 that stuck snapshot first and timed out, until the next `snapshot-cleanup` run deleted it ("Cleaned up snapshot
 CR ..."), after which snapshots resumed. The race itself is shown by timestamps; why the snapshot stays unready is
 not proven. The alert lingered because the CronJob keeps one failed Job (`failedJobsHistoryLimit: 1`).
 
-**Fix:** `snapshot-cleanup` now runs at :30 so it never overlaps the :00 `snapshot-2h` run. To recover,
+**Fix:** `snapshot-cleanup` now runs at 04:30, away from `snapshot-2h` (since 2026-12-28 at odd hours, :15). To recover,
 delete the stuck snapshot CR (`kubectl -n storage delete snapshots.longhorn.io <name>`) and then the failed Job.
 
 **Since 2026-12-24** `snapshot-cleanup` uses task `snapshot-cleanup` and no longer deletes snapshot CRs, so a
 stuck snapshot does not clear itself the next night: it stays until deleted by hand. `KubeJobFailed` is
 disabled; `CronJobLastSuccessTooOld` fires when `snapshot-2h` has not succeeded for 24 h.
+
+### Volumes backed up twice after `backup-daily` met `snapshot-2h` {#longhorn-backup-snapshot-race}
+
+**Symptom:** nearly every volume has two `backup-daily` backups from one night, a few minutes apart. The job's pod
+log (in Loki) ends its first run with `level=fatal ... volume <vol> is in an invalid state for recurring job:
+attaching. Volume must be in state Attached or Detached`.
+
+**Root cause:** both jobs started at 02:00. `snapshot-2h` attached a detached volume (app scaled to zero) for its
+snapshot, and `backup-daily` reached that volume while it was attaching. Longhorn refuses that state; the job finishes
+the other volumes, exits with an error and its container restarts with the full list. The extra backups count for
+`retain`, so the history of those volumes is one night shorter until they age out.
+
+**Fix:** since 2026-12-28 `snapshot-2h` runs at odd hours, :15. An app that wakes exactly during the backup can still
+cause it; the only effect is again a double backup.
 
 ### Resizing a Longhorn PVC {#resizing-a-longhorn-pvc}
 

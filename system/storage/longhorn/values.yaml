@@ -136,7 +136,10 @@ recurringJobs:
   snapshot:
     enabled: true
     name: snapshot-2h
-    cron: "0 */2 * * *"
+    # Odd hours at :15, away from the backup jobs (daily 02:00, Sunday 00:30). At the same time this job
+    # attached a detached volume just when backup-daily needed it; Longhorn refuses a volume that is
+    # "attaching", the backup job failed and ran again for every volume (2026-12-28, see wiki Known Issues).
+    cron: "15 1-23/2 * * *"
     task: snapshot
     retain: 24
     concurrency: 2
@@ -177,7 +180,7 @@ recurringJobs:
   snapshotCleanup:
     enabled: true
     name: snapshot-cleanup
-    # Off the :00 mark on purpose: snapshot-2h fires at every even hour, and when this
+    # Keep away from snapshot-2h (odd hours at :15) on purpose: when this
     # ran at the same second a fresh snapshot got stuck "not ready" and blocked every
     # snapshot-2h run on that volume for ~24h (see wiki Known Issues).
     cron: "30 4 * * *"
