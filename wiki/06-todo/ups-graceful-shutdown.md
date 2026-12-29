@@ -2,6 +2,9 @@
 
 [← Back to Home](../Home.md) · **[One-page plan](ups-shutdown-overview.md)** · Related: [Power / NUT](../01-platform/power-nut.md) · [k3s tuning](k3s-tuning.md) (kubelet graceful shutdown) · [Storage](../01-platform/storage.md) · [Databases](../01-platform/databases.md)
 
+> **Outage of 2026-12-30: the real runtime was about 12 minutes, so the 8-minute trigger below is too late.** See
+> [power outage follow-up](power-outage-followup.md) before building this.
+
 > **Status (2026-12-24): proposal, waiting for approval. Nothing is built** (live: kubelet shutdown grace `0s` on all four
 > nodes, CNPG `smartShutdownTimeout` at the default 180, no NUT client in ansible). The proposal is [§0](#0-current-plan-layer-a-only-2026-11-18):
 > "Layer A" on the existing APC, not waiting for a new UPS. §1–§10 are the **paused** full design (orchestrator, shed groups,

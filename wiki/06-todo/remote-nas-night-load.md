@@ -36,13 +36,9 @@ line to the remote site**, packets get lost and the SNMP walk misses its 25 s sc
 
 Done 2026-12-28: `max-pods` on the node raised from 40 to 50. All 40 places were in use; over 7 days CPU stayed below
 37% for 95% of the time and at least 4.6 GB memory was free. Changed on the node by hand (one line plus a k3s restart,
-no pod restarted), because the inventory copy in Vault still had an older `k3s_version` than the cluster runs. That
-copy (`kv/claude-session/ansible-inventory`) now has both values.
+no pod restarted), because the inventory copy in Vault had an older `k3s_version` than the cluster runs at the time.
 
-- [ ] Bring the private inventory on the PC in line (`k3s_max_pods: 50` for this node, k3s version, mirrors, labels):
-      steps in [Ansible housekeeping](ansible-housekeeping.md). Never bump only `k3s_version`: that removes the image
-      mirrors on every node at the next run.
-- [ ] Remove the backup `/etc/rancher/k3s/config.yaml.bak-maxpods-20261228` on the node when all is well.
+The private inventory has the same value and was applied to the nodes on 2026-12-30.
 
 ## Part 3: volumes backed up twice in one night {#double-backups}
 

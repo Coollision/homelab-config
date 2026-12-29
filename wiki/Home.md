@@ -100,6 +100,7 @@ Planned work that is not built yet. Pages move to their normal section once done
 | [Music stack](06-todo/music-stack.md) | First-rollout checklist, library cleanup run, slskd trial, deferred intake tooling |
 | [k3s tuning](06-todo/k3s-tuning.md) | Faster image pulls, graceful node shutdown, system-upgrade-controller + the KillMode question |
 | [zram](06-todo/zram.md) | Compressed swap on the nodes: researched, not worth it now; pro/con, gain estimate, canary plan, dashboard |
+| [Power outage follow-up](06-todo/power-outage-followup.md) | Findings of the outage of 2026-12-30, sorted from urgent to cosmetic: UPS timing, images, shutdown hang, Pi clock, NAS disk |
 | [UPS shutdown — one-page plan](06-todo/ups-shutdown-overview.md) | Readable summary with flow diagrams, tiers, triggers, recovery and the open decisions |
 | [UPS graceful shutdown](06-todo/ups-graceful-shutdown.md) | Reviewed design: staged load shedding, label tiers, data-safe shutdown, UPS cycle + auto-recovery |
 | [Bazarr subtitle gaps](06-todo/bazarr-subtitle-gaps.md) | Missing Dutch subtitles: investigate Lingarr, provider cleanup, optional Whisper |

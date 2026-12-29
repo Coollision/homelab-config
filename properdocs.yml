@@ -56,6 +56,7 @@ nav:
       - 06-todo/plex-migration.md
       - 06-todo/whisper-upgrade.md
       - 06-todo/mosquitto-modernization.md
+      - 06-todo/power-outage-followup.md
       - 06-todo/ups-shutdown-overview.md
       - 06-todo/ups-graceful-shutdown.md
       - 06-todo/bazarr-subtitle-gaps.md

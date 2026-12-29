@@ -53,27 +53,14 @@
 
 ## Other post-update follow-ups (from the 2026-11-10 console update)
 
-- [ ] Two devices in one room (an AP and a switch) were already offline before the update: find out why or retire them.
+- [ ] Two devices in one room (an AP and a switch) were already offline before the update: find out why or retire them. Both still offline on 2026-12-29.
 - [x] Take a fresh console backup in the UI (the last automatic one predates the update) and keep it with the other
       backups. Done 2026-11-28: automatic backups run weekly, so a recent one exists.
-- [ ] The rack switch has its own pending firmware (checked in the API 2026-11-28: 7.5.10 → 7.6.11): update it separately,
-      not together with the console. **This is a planned cluster outage, not a rolling update.** The switch reboots for a
-      few minutes and carries the 2.5G ports of `<node-a>` and `<node-b>`, the NAS port that also carries the VM node
-      `<vm-node>`, and the uplinks of two other switches, an AP and the PoE Zigbee coordinator. So all three k3s nodes
-      lose the network **at the same moment**, which means draining one node first does not help. Both Technitium
-      instances (primary and secondary) and the Home Assistant stack sit on those nodes too, so DNS, Home Assistant and
-      Zigbee are down for the duration.
-      - Prepare like the UPS rehearsal: quiet window (not 02:00–05:00, Plex Butler / Hyper Backup), household warned, a
-        laptop DNS fallback, all Longhorn volumes healthy, recent CNPG backups, Vault unseal keys at hand.
-      - Take the fresh console backup (item above) first. Use the UniFi device-upgrade button for this one switch only.
-      - Afterwards: nodes `Ready`, Longhorn volumes healthy (rebuilds can take a while), Zigbee2MQTT reconnected to the
-        coordinator, ArgoCD apps healthy.
-      - **Is it worth it? Not now (assessed 2026-11-28).** The 7.6.11 notes add Lock Port to UniFi Device (not needed),
-        an RSTP fix for aggregation switches (other hardware), a PoE-after-cold-boot fix (only matters after a power
-        loss, see the UPS plan), an SSH start fix and an AP-roaming/IGMP forwarding fix; nothing model-specific for this
-        switch. One community comment calls 7.6.11 early access and a user reports PoE trouble after it. The jump also
-        skips 7.5.15 (the smaller step). Do it together with a maintenance window that is needed anyway. Another switch
-        in the house already runs 7.6.11 without trouble.
+- [x] Rack switch firmware (7.5.10 → 7.6.11): done, the controller reports 7.6.11 (checked 2026-12-29).
+      For a next rack switch update: it is **a planned cluster outage, not a rolling update**. The switch carries the
+      uplinks of all three k3s nodes, the NAS, two other switches, an AP and the PoE Zigbee coordinator, so DNS, Home
+      Assistant and Zigbee are down while it reboots. Use a quiet window, warn the household, have a laptop DNS fallback,
+      and check Longhorn volumes, CNPG backups and Vault unseal keys first.
 
 ## Second console: syslog and overlapping routes (found 2026-11-28)
 

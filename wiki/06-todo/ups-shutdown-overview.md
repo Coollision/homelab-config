@@ -2,6 +2,9 @@
 
 [← Back to Home](../Home.md) · Detail, evidence and review table: [UPS graceful shutdown](ups-graceful-shutdown.md) · Related: [Power / NUT](../01-platform/power-nut.md)
 
+> **Outage of 2026-12-30: the real runtime was about 12 minutes, so the 8-minute trigger below is too late.** See
+> [power outage follow-up](power-outage-followup.md) before building this.
+
 > **Status (2026-12-24): "Layer A only" is proposed and waiting for approval; nothing is built.** Sequence, mechanism,
 > tests and open decisions: [detail page §0](ups-graceful-shutdown.md#0-current-plan-layer-a-only-2026-11-18). Everything
 > after the short summary below is the **paused** full design, kept for when the UPS is replaced. Delete this page together
