@@ -67,6 +67,31 @@ resources:
   limits:
     memory: 128Mi
 storage:
+  # the cats are private artwork and this repo is public: these ConfigMaps (key cat.webp) are created by hand
+  - mountPath: /cats/hello
+    type: configMap
+    configMapName: guest-portal-cat-hello
+    nameSuffix: cat-hello
+  - mountPath: /cats/xmas
+    type: configMap
+    configMapName: guest-portal-cat-xmas
+    nameSuffix: cat-xmas
+  - mountPath: /cats/newyear
+    type: configMap
+    configMapName: guest-portal-cat-newyear
+    nameSuffix: cat-newyear
+  - mountPath: /cats/sinterklaas
+    type: configMap
+    configMapName: guest-portal-cat-sinterklaas
+    nameSuffix: cat-sinterklaas
+  - mountPath: /cats/halloween
+    type: configMap
+    configMapName: guest-portal-cat-halloween
+    nameSuffix: cat-halloween
+  - mountPath: /cats/easter
+    type: configMap
+    configMapName: guest-portal-cat-easter
+    nameSuffix: cat-easter
   - mountPath: /app
     type: configMap
     configMapName: guest-portal-app
@@ -139,21 +164,16 @@ configMaps:
         /* seasonal cat, same calendar as the doorbell */
         :root{--accent:#2f6fde}
         button:not(#ax){background:var(--accent);color:#fff;border:0;border-radius:.6rem}button:disabled{opacity:.5}
-        input{border-radius:.6rem;border:1px solid GrayText}h1{text-align:center;margin:.2rem 0}
-        #th{text-align:center}#th svg{width:11rem;height:11rem}#th p{margin:0;font-size:1.15rem;color:var(--accent);font-weight:600}
-        .paw,.eyes,.tail{transform-box:fill-box}
-        .paw{transform-origin:50% 100%;animation:wave 1.4s ease-in-out infinite}
-        .eyes{transform-origin:center;animation:blink 4s infinite}
-        .tail{transform-origin:0 100%;animation:wag 2.2s ease-in-out infinite}
-        .fx{position:fixed;top:-2rem;pointer-events:none;font-size:1.4rem;animation:fall 6s linear infinite}
-        .f1{left:6%}.f2{left:20%;animation-delay:-2s}.f3{left:38%;animation-delay:-4s}.f4{left:60%;animation-delay:-1s}
-        .f5{left:78%;animation-delay:-3s}.f6{left:92%;animation-delay:-5s}.yay .fx{animation-duration:2.6s}
-        .yay .paw{animation-duration:.5s}
-        @keyframes wave{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(18deg)}}
-        @keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
-        @keyframes wag{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(14deg)}}
+        input{border-radius:.6rem;border:1px solid GrayText}h1{text-align:center;margin:.4rem 0}
+        #th{text-align:center}#th img{width:min(100%,17rem);aspect-ratio:1;border-radius:1.4rem}
+        .fx{display:none;position:fixed;top:-2rem;pointer-events:none;font-size:1.4rem;animation:fall 2.6s linear infinite}
+        .yay .fx{display:block}
+        .f1{left:6%}.f2{left:20%;animation-delay:-.9s}.f3{left:38%;animation-delay:-1.7s}.f4{left:60%;animation-delay:-.4s}
+        .f5{left:78%;animation-delay:-1.3s}.f6{left:92%;animation-delay:-2.1s}
         @keyframes fall{to{transform:translateY(105vh) rotate(360deg)}}
-        @media (prefers-reduced-motion:reduce){.paw,.eyes,.tail{animation:none}.fx{display:none}}</style>
+        @media (prefers-reduced-motion:reduce){.yay .fx{display:none}}
+        #cap{min-height:1.4em;margin:.3rem 0;font-weight:600;color:var(--accent)}
+        #th img{animation:pop .5s ease-out}@keyframes pop{from{transform:scale(.6);opacity:0}}</style>
         <div id="th"></div>
         <h1>Gastwifi</h1>
         <form id="f" hidden><p id="hi" hidden></p>
@@ -300,38 +320,24 @@ configMaps:
           if (md >= 1231 || md <= 106) return 'nieuwjaar';
           return 'hallo';
         }
+        // name of the animation, button colour taken from its background, what falls on approval, alt text
         const THEMES = {
-          hallo: ['#2f6fde', 'Welkom!', '\\u{1F43E}', ''],
-          pasen: ['#8b5cc7', 'Vrolijk Pasen!', '\\u{1F95A}',
-            '<ellipse cx="68" cy="34" rx="9" ry="26" fill="#f3a94b"/><ellipse cx="132" cy="34" rx="9" ry="26" fill="#f3a94b"/>' +
-            '<ellipse cx="68" cy="34" rx="4" ry="18" fill="#f7bfd0"/><ellipse cx="132" cy="34" rx="4" ry="18" fill="#f7bfd0"/>'],
-          halloween: ['#d9650b', 'Boe! Welkom', '\\u{1F383}',
-            '<path d="M62 62 100 4l38 58z" fill="#3b2457"/><ellipse cx="100" cy="62" rx="58" ry="9" fill="#3b2457"/>' +
-            '<path d="M74 48h52l6 9H68z" fill="#f28c1b"/>'],
-          sint: ['#b3202a', 'Fijne Sinterklaas!', '\\u{1F36C}',
-            '<path d="M66 62C62 30 100 6 100 6s38 24 34 56z" fill="#c8202c"/><path d="M95 22h10v40H95zM82 34h36v9H82z" fill="#e8b33a"/>'],
-          kerst: ['#1e7a46', 'Vrolijk kerstfeest!', '\\u2744\\uFE0F',
-            '<path d="M60 62C70 20 120 8 152 52l-12 6z" fill="#c8202c"/><circle cx="153" cy="55" r="9" fill="#fff"/>' +
-            '<rect x="56" y="55" width="88" height="14" rx="7" fill="#fff"/>'],
-          nieuwjaar: ['#7a3fd1', 'Gelukkig nieuwjaar!', '\\u{1F389}',
-            '<path d="M76 58 100 6l24 52z" fill="#7a3fd1"/><path d="M87 34h26l5 11H82z" fill="#f2c230"/><circle cx="100" cy="7" r="7" fill="#f2c230"/>'],
+          hallo: ['hello', '#2f6fde', '\\u{1F43E}', 'Hello!'],
+          pasen: ['easter', '#b5568f', '\\u{1F95A}', 'Zalig Pasen!'],
+          halloween: ['halloween', '#6b3fa0', '\\u{1F383}', 'Boo!'],
+          sint: ['sinterklaas', '#b3202a', '\\u{1F36C}', 'Dag Sint!'],
+          kerst: ['xmas', '#1e7a46', '\\u2744\\uFE0F', 'Merry Xmas!'],
+          nieuwjaar: ['newyear', '#3a4aa8', '\\u{1F389}', 'Happy New Year!'],
         };
         const asked = new URLSearchParams(location.search).get('thema');
-        const theme = THEMES[asked] ? asked : season(new Date());
-        const [accent, greeting, bit, hat] = THEMES[theme];
+        const theme = Object.hasOwn(THEMES, asked) ? asked : season(new Date());
+        const [anim, accent, bit, alt] = THEMES[theme];
         document.documentElement.style.setProperty('--accent', accent);
-        const CAT =
-          '<svg viewBox="0 0 200 200" role="img" aria-label="Zwaaiende kat">' +
-          '<path class="tail" d="M140 182c34 4 44-22 30-40" fill="none" stroke="#f3a94b" stroke-width="13" stroke-linecap="round"/>' +
-          '<ellipse cx="100" cy="164" rx="46" ry="32" fill="#f3a94b"/><ellipse cx="100" cy="174" rx="24" ry="20" fill="#fde3bd"/>' +
-          '<path d="M52 92 56 46l34 24zM148 92l-4-46-34 24z" fill="#f3a94b"/><path d="M60 72 62 56l13 10zM140 72l-2-16-13 10z" fill="#f7bfd0"/>' +
-          '<circle cx="100" cy="106" r="50" fill="#f3a94b"/><ellipse cx="100" cy="124" rx="26" ry="18" fill="#fde3bd"/>' +
-          '<g class="eyes" fill="#33241a"><ellipse cx="80" cy="103" rx="6" ry="9"/><ellipse cx="120" cy="103" rx="6" ry="9"/></g>' +
-          '<path d="M94 116h12l-6 7z" fill="#d9677f"/><path d="M100 123q-6 10-13 3M100 123q6 10 13 3" fill="none" stroke="#33241a" stroke-width="2.5"/>' +
-          '<path d="M72 118 38 112M72 126l-32 6M128 118l34-6M128 126l32 6" stroke="#8a6a50" stroke-width="2"/>' +
-          '<g class="paw"><rect x="34" y="136" width="22" height="40" rx="11" fill="#f3a94b"/><circle cx="45" cy="146" r="6" fill="#f7bfd0"/></g>';
-        $('th').innerHTML = CAT + hat + '</svg><p></p>';
-        $('th').querySelector('p').textContent = greeting;
+        const cat = document.createElement('img');
+        cat.alt = alt;
+        cat.onerror = () => cat.remove();
+        cat.src = '/cat/' + anim + '.webp';
+        $('th').append(cat);
         for (let i = 1; i <= 6; i++) {
           const s = document.createElement('span');
           s.className = 'fx f' + i;
@@ -339,9 +345,27 @@ configMaps:
           s.setAttribute('aria-hidden', 'true');
           document.body.append(s);
         }
-        // approved: the cat waves faster and it snows harder
-        new MutationObserver(() => document.body.classList.toggle('yay', !$('d').hidden))
-          .observe($('d'), { attributes: true, attributeFilter: ['hidden'] });
+        // approved: confetti, and the cat peeks up once more
+        new MutationObserver(() => {
+          document.body.classList.toggle('yay', !$('d').hidden);
+          if (!$('d').hidden) cat.src = '/cat/' + anim + '.webp?yay';
+        }).observe($('d'), { attributes: true, attributeFilter: ['hidden'] });
+        // a line from the cat under its picture, following what the page shows
+        const cap = document.createElement('p');
+        cap.id = 'cap';
+        $('th').append(cap);
+        const WAITING = ['De kat gaat even miauwen bij de baasjes…', 'Snuffelt aan je aanvraag… 🐾',
+          'Nog even geduld, koekje erbij? 🍪', 'De kat tikt de baasjes op de schouder…'];
+        let line = 0;
+        function purr() {
+          cap.textContent = !$('d').hidden ? 'Prrr… welkom binnen! 🎉'
+            : !$('e').hidden ? 'De kat haalt de schouders op 🤷'
+            : !$('w').hidden ? ($('wa').hidden ? WAITING[line % WAITING.length] : 'Joepie, de deur gaat open! 🚪')
+            : 'Miauw! Wie staat daar?';
+        }
+        for (const id of ['f', 'w', 'wa', 'd', 'e']) new MutationObserver(purr).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+        setInterval(() => { line++; purr(); }, 6000);
+        purr();
         call('/status?hello=1', undefined, true);
         </script></html>`;
 
@@ -416,6 +440,13 @@ configMaps:
         async function handle(req, res) {
           const ip = clean(req.socket.remoteAddress);
           const [path, query = ''] = req.url.split('?');
+          const cat = req.method === 'GET' && path.match(/^\/cat\/(hello|xmas|newyear|sinterklaas|halloween|easter)\.webp$/);
+          if (cat) {
+            return fs.readFile(`/cats/${cat[1]}/cat.webp`, (err, img) => {
+              if (err) return fail(res, 404);
+              send(res, 200, 'image/webp', img, { 'cache-control': 'max-age=3600' });
+            });
+          }
           if (req.method === 'GET' && path === '/status') return reply(res, await status(ip, query === 'hello=1'));
           if (req.method === 'POST' && path === '/request') {
             if (!(req.headers['content-type'] || '').startsWith('application/json')) return fail(res, 415);
@@ -427,7 +458,7 @@ configMaps:
             const nonce = crypto.randomBytes(16).toString('base64');
             return send(res, 200, 'text/html; charset=utf-8', PAGE(nonce), {
               'content-security-policy':
-                `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; ` +
+                `default-src 'none'; img-src 'self'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; ` +
                 `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
               'referrer-policy': 'no-referrer',
             });
