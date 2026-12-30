@@ -1,0 +1,5 @@
+apiVersion: v2
+name: gastwifi
+description: Guest Wi-Fi approval via Slack (captive portal and Slack Socket Mode bridge)
+type: application
+version: 1.0.0

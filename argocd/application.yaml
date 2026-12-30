@@ -1,0 +1,23 @@
+# Apply once: kubectl apply -f argocd/application.yaml
+# Everything else follows this branch. Project "tests" allows any source branch and namespace.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: gastwifi
+  namespace: argocd
+spec:
+  project: tests
+  source:
+    repoURL: https://github.com/Coollision/homelab-config.git
+    targetRevision: guest-wifi
+    path: chart
+    plugin:
+      name: argocd-lovely-plugin
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: default
+  syncPolicy:
+    automated:
+      prune: true
+      selfHeal: true
+  revisionHistoryLimit: 3

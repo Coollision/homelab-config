@@ -1,0 +1,30 @@
+# <secret:...> values are resolved from Vault by argocd-lovely-plugin at sync time.
+portal:
+  namespace: default # the existing wildcard certificate Secret lives here, so no per-name cert shows up in CT logs
+  image: ghcr.io/coollision/guest-portal:1.0.1
+  host: <secret:kv/data/workload/smarthome/guest-portal~host>
+  loadBalancerIP: <secret:kv/data/workload/smarthome/guest-portal~lb-ip>
+  guestCIDR: <secret:kv/data/workload/smarthome/guest-portal~guest-cidr>
+  sharedSecret: <secret:kv/data/workload/smarthome/guest-portal~shared-secret>
+  tlsSecret: wildcard-cert-<secret:kv/data/shared/domains~domain-dash>-key
+  # seasonal animations: ConfigMaps (key cat.webp) made by scripts/cats.sh, not in git. Missing ones are skipped.
+  catConfigMapPrefix: guest-portal-cat-
+
+bridge:
+  namespace: smarthome
+  image: ghcr.io/coollision/slack-bridge:1.0.1
+  appToken: <secret:kv/data/workload/smarthome/slack-bridge~app-token>
+  sharedSecret: <secret:kv/data/workload/smarthome/slack-bridge~shared-secret>
+  teamID: <secret:kv/data/workload/smarthome/slack-bridge~team-id>
+  channelID: <secret:kv/data/workload/smarthome/slack-bridge~channel-id>
+  allowedUsers: <secret:kv/data/workload/smarthome/slack-bridge~allowed-users> # "ID:Name,ID:Name"
+
+n8n:
+  namespace: smarthome
+  podLabels:
+    app.kubernetes.io/name: n8n
+  url: http://n8n-service.smarthome.svc.cluster.local:5678/webhook
+
+resources:
+  requests: {cpu: 5m, memory: 16Mi}
+  limits: {memory: 48Mi}

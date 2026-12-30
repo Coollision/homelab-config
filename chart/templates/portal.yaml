@@ -1,0 +1,106 @@
+{{- with .Values.portal }}
+apiVersion: v1
+kind: Secret
+metadata:
+  name: gastwifi-portal
+  namespace: {{ .namespace }}
+stringData:
+  shared-secret: {{ .sharedSecret | quote }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: gastwifi-portal
+  namespace: {{ .namespace }}
+  labels: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 4 }}
+spec:
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 6 }}
+  template:
+    metadata:
+      labels: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 8 }}
+      annotations:
+        checksum/secret: {{ .sharedSecret | sha256sum }}
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile: {type: RuntimeDefault}
+        sysctls: # lets the non-root process listen on 80 and 443
+          - {name: net.ipv4.ip_unprivileged_port_start, value: "0"}
+      containers:
+        - name: portal
+          image: {{ .image }}
+          ports:
+            - {name: http, containerPort: 80}
+            - {name: https, containerPort: 443}
+          env:
+            - {name: PORTAL_HOST, value: {{ .host | quote }}}
+            - {name: N8N_URL, value: {{ $.Values.n8n.url | quote }}}
+            - name: SHARED_SECRET
+              valueFrom: {secretKeyRef: {name: gastwifi-portal, key: shared-secret}}
+            - {name: GOMEMLIMIT, value: 32MiB}
+          securityContext: {{- include "gastwifi.hardened" $ | nindent 12 }}
+          resources: {{- toYaml $.Values.resources | nindent 12 }}
+          readinessProbe:
+            tcpSocket: {port: http}
+          livenessProbe:
+            tcpSocket: {port: http}
+            periodSeconds: 30
+          volumeMounts:
+            - {name: tls, mountPath: /tls, readOnly: true}
+            - {name: cats, mountPath: /cats, readOnly: true}
+      volumes:
+        - name: tls
+          secret:
+            secretName: {{ .tlsSecret }}
+        - name: cats
+          projected:
+            sources:
+              {{- range list "hello" "xmas" "newyear" "sinterklaas" "halloween" "easter" }}
+              - configMap:
+                  name: {{ $.Values.portal.catConfigMapPrefix }}{{ . }}
+                  optional: true
+                  items:
+                    - {key: cat.webp, path: {{ . }}/cat.webp}
+              {{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: gastwifi-portal
+  namespace: {{ .namespace }}
+  labels: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 4 }}
+spec:
+  type: LoadBalancer
+  loadBalancerIP: {{ .loadBalancerIP }}
+  externalTrafficPolicy: Local # the guest's own address is how n8n finds the device
+  selector: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 4 }}
+  ports:
+    - {name: http, port: 80, targetPort: http}
+    - {name: https, port: 443, targetPort: https}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: gastwifi-portal
+  namespace: {{ .namespace }}
+spec:
+  podSelector:
+    matchLabels: {{- include "gastwifi.labels" "gastwifi-portal" | nindent 6 }}
+  policyTypes: [Ingress, Egress]
+  ingress: # guests only
+    - from:
+        - ipBlock:
+            cidr: {{ .guestCIDR }}
+      ports:
+        - {protocol: TCP, port: 80}
+        - {protocol: TCP, port: 443}
+  egress: {{- include "gastwifi.egressToN8n" $ | nindent 4 }}
+{{- end }}

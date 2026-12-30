@@ -1,0 +1,17 @@
+# api.slack.com/apps -> Create New App -> From a manifest. Then: install, create an app-level token with
+# connections:write, and invite the bot to a private channel.
+display_information:
+  name: Gastwifi
+features:
+  bot_user:
+    display_name: Gastwifi
+oauth_config:
+  scopes:
+    bot:
+      - chat:write
+settings:
+  interactivity:
+    is_enabled: true
+  socket_mode_enabled: true
+  org_deploy_enabled: false
+  token_rotation_enabled: false

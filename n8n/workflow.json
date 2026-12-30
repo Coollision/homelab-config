@@ -1,0 +1,1720 @@
+{
+  "name": "Gastwifi goedkeuring",
+  "nodes": [
+    {
+      "id": "setup-(run-once)",
+      "name": "Setup (run once)",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        0,
+        -300
+      ],
+      "parameters": {}
+    },
+    {
+      "id": "create-table",
+      "name": "Create table",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        250,
+        -300
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "CREATE SCHEMA IF NOT EXISTS gastwifi;\nCREATE TABLE IF NOT EXISTS gastwifi.requests (\n  id text PRIMARY KEY, ip text NOT NULL, mac text NOT NULL, client_id text NOT NULL, name text NOT NULL,\n  state text NOT NULL DEFAULT 'pending', created timestamptz NOT NULL DEFAULT now(),\n  claimed timestamptz, until timestamptz, ts text);\nCREATE UNIQUE INDEX IF NOT EXISTS requests_open_mac ON gastwifi.requests (mac) WHERE state IN ('pending','processing');\n-- a function, so that every statement after the lock sees what the previous holder committed\nCREATE OR REPLACE FUNCTION gastwifi.claim(p_id text, p_ip text, p_mac text, p_client text, p_name text,\n  OUT state text, OUT notify boolean) LANGUAGE plpgsql AS $f$\nBEGIN\n  notify := false;\n  PERFORM pg_advisory_xact_lock(hashtext('gastwifi.requests'));\n  SELECT r.state INTO state FROM gastwifi.requests r\n   WHERE r.mac = p_mac AND (r.state IN ('pending','processing')\n     OR (r.state IN ('denied','expired') AND r.created > now() - interval '10 minutes')\n     OR (r.state = 'approved' AND r.claimed > now() - interval '1 minute'))\n   ORDER BY r.created DESC LIMIT 1;\n  IF FOUND THEN\n    IF state = 'processing' THEN state := 'pending'; END IF;\n    RETURN;\n  END IF;\n  IF (SELECT count(*) FROM gastwifi.requests r WHERE r.state IN ('pending','processing')\n       AND r.created > now() - interval '15 minutes') >= 5 THEN\n    state := 'busy'; RETURN;\n  END IF;\n  INSERT INTO gastwifi.requests (id, ip, mac, client_id, name) VALUES (p_id, p_ip, p_mac, p_client, p_name);\n  state := 'pending'; notify := true;\nEND $f$;\n-- v2: approver name, revoke, remembered devices\nALTER TABLE gastwifi.requests ADD COLUMN IF NOT EXISTS approver text;\nCREATE TABLE IF NOT EXISTS gastwifi.devices (\n  mac text PRIMARY KEY, name text NOT NULL, approved timestamptz NOT NULL DEFAULT now(), last_auto timestamptz);\n-- the name a device was last let in with; auto is true at most once per 12 hours per device (atomic), which is\n-- what bounds requests that the page sends by itself. Only devices let in during the last 90 days count.\nCREATE OR REPLACE FUNCTION gastwifi.known(p_mac text, OUT name text, OUT auto boolean) LANGUAGE plpgsql AS $f$\nBEGIN\n  auto := false;\n  IF p_mac IS NULL OR p_mac = '' THEN RETURN; END IF;\n  UPDATE gastwifi.devices d SET last_auto = now()\n   WHERE d.mac = p_mac AND d.approved > now() - interval '90 days'\n     AND (d.last_auto IS NULL OR d.last_auto < now() - interval '12 hours')\n  RETURNING d.name INTO name;\n  IF FOUND THEN auto := true; RETURN; END IF;\n  SELECT d.name INTO name FROM gastwifi.devices d\n   WHERE d.mac = p_mac AND d.approved > now() - interval '90 days';\nEND $f$;",
+        "options": {}
+      }
+    },
+    {
+      "id": "request",
+      "name": "Request",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        0
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "guest-request",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "guest-request"
+    },
+    {
+      "id": "status",
+      "name": "Status",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        400
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "guest-status",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "guest-status"
+    },
+    {
+      "id": "action",
+      "name": "Action",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [
+        0,
+        700
+      ],
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "guest-action",
+        "authentication": "headerAuth",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "webhookId": "guest-action"
+    },
+    {
+      "id": "every-minute",
+      "name": "Every minute",
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        0,
+        1100
+      ],
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "minutes",
+              "minutesInterval": 1
+            }
+          ]
+        }
+      }
+    },
+    {
+      "id": "config",
+      "name": "Config",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [
+        250,
+        550
+      ],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "1",
+              "name": "unifi",
+              "value": "https://unifi.<internal-domain>/proxy/network/integration/v1",
+              "type": "string"
+            },
+            {
+              "id": "2",
+              "name": "siteId",
+              "value": "<unifi-site-id>",
+              "type": "string"
+            },
+            {
+              "id": "3",
+              "name": "channel",
+              "value": "<slack-channel-id>",
+              "type": "string"
+            },
+            {
+              "id": "4",
+              "name": "guestPrefix",
+              "value": "<guest-subnet-prefix-with-trailing-dot>",
+              "type": "string"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "route",
+      "name": "Route",
+      "type": "n8n-nodes-base.switch",
+      "typeVersion": 3.2,
+      "position": [
+        450,
+        550
+      ],
+      "parameters": {
+        "mode": "expression",
+        "numberOutputs": 4,
+        "output": "={{ $('Request').isExecuted ? 0 : $('Status').isExecuted ? 1 : $('Action').isExecuted ? 2 : 3 }}"
+      }
+    },
+    {
+      "id": "check-input",
+      "name": "Check input",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst body = $('Request').first().json.body || {};\nconst ip = String(body.ip || '');\nconst name = String(body.name || '').replace(/[\\p{C}<>&|*_~`]/gu, '').trim().slice(0, 40);\n// ip goes into the UniFi filter expression, so only a plain dotted address gets through\nconst ok = /^(\\d{1,3}\\.){3}\\d{1,3}$/.test(ip) && ip.startsWith(cfg.guestPrefix) && name.length > 0;\nreturn [{ json: { ok, ip, name } }];"
+      }
+    },
+    {
+      "id": "input-ok",
+      "name": "Input ok",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        900,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Input ok",
+              "leftValue": "={{ $json.ok }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "reply-invalid",
+      "name": "Reply invalid",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1100,
+        150
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: 'unknown' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "unifi-clients",
+      "name": "UniFi clients",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1100,
+        0
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.unifi }}/sites/{{ $('Config').first().json.siteId }}/clients?filter={{ encodeURIComponent(\"ipAddress.eq('\" + $json.ip + \"')\") }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        }
+      }
+    },
+    {
+      "id": "find-client",
+      "name": "Find client",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1300,
+        0
+      ],
+      "parameters": {
+        "jsCode": "const { ip, name } = $('Check input').first().json;\nconst c = ($input.first().json.data || []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\nif (!c) return [{ json: { claim: false, state: 'unknown' } }];\nif (c.access.authorized) return [{ json: { claim: false, state: 'approved' } }];\nconst id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;\nreturn [{ json: { claim: true, id, ip, name, mac: c.macAddress, clientId: c.id, device: c.name || 'onbekend' } }];"
+      }
+    },
+    {
+      "id": "claimable",
+      "name": "Claimable",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1500,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Claimable",
+              "leftValue": "={{ $json.claim }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "reply-known",
+      "name": "Reply known",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1700,
+        150
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: $('Find client').first().json.state }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "claim",
+      "name": "Claim",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1700,
+        0
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT c.state, c.notify,\n    (SELECT d.name FROM gastwifi.devices d WHERE d.mac = $3) AS known_name,\n    (SELECT to_char(d.approved AT TIME ZONE 'Europe/Brussels', 'DD/MM') FROM gastwifi.devices d\n      WHERE d.mac = $3) AS known_date\n  FROM gastwifi.claim($1, $2, $3, $4, $5) c",
+        "options": {
+          "queryReplacement": "={{ [$json.id, $json.ip, $json.mac, $json.clientId, $json.name] }}"
+        }
+      }
+    },
+    {
+      "id": "notify",
+      "name": "Notify",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1900,
+        0
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Notify",
+              "leftValue": "={{ $json.notify }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "reply-claim",
+      "name": "Reply claim",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2100,
+        150
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: $('Claim').first().json.state }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "build-message",
+      "name": "Build message",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2100,
+        -100
+      ],
+      "parameters": {
+        "jsCode": "const c = $('Find client').first().json;\nconst k = $('Claim').first().json;\nconst button = (id, text, style) => ({ type: 'button', action_id: id, value: c.id,\n  text: { type: 'plain_text', text }, ...(style ? { style } : {}) });\n// a MAC can be copied on an open network: \"known\" is a hint, not proof of who it is\nconst known = k.known_name ? `Bekend toestel: op ${k.known_date} toegelaten als ${k.known_name}` : 'Nieuw toestel';\n// plain_text everywhere: the name is typed by the guest and must not become mentions or links\nconst info = `Naam (door gast ingevuld): ${c.name}\\nToestel: ${c.device}\\n${known}\\nMAC: ${c.mac}\\nIP: ${c.ip}`;\nreturn [{ json: { blocks: [\n  { type: 'section', text: { type: 'plain_text', text: `Gastwifi: iemand wil binnen\\n${info}` } },\n  { type: 'actions', elements: [button('guest_12h', '12 uur', 'primary'), button('guest_tomorrow', 'Tot morgen 23u'),\n    button('guest_7d', '7 dagen'), button('guest_deny', 'Weigeren', 'danger')] },\n] } }];"
+      }
+    },
+    {
+      "id": "post",
+      "name": "Post",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2300,
+        -100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, text: 'Gastwifi-aanvraag', blocks: $json.blocks }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "posted",
+      "name": "Posted",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        2500,
+        -200
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Posted",
+              "leftValue": "={{ $json.ok === true }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "save-ts",
+      "name": "Save ts",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2700,
+        -250
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE gastwifi.requests SET ts = $2 WHERE id = $1 RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$('Find client').first().json.id, $json.ts] }}"
+        }
+      }
+    },
+    {
+      "id": "reply-pending",
+      "name": "Reply pending",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2900,
+        -250
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: 'pending' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "release",
+      "name": "Release",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2700,
+        -50
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "DELETE FROM gastwifi.requests WHERE id = $1 AND state = 'pending' RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$('Find client').first().json.id] }}"
+        }
+      }
+    },
+    {
+      "id": "reply-failed",
+      "name": "Reply failed",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        2900,
+        -50
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: 'unknown' }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "report-post-failure",
+      "name": "Report post failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3100,
+        -50
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, text: '⚠️ Gastwifi: een aanvraag kon niet gepost worden, de gast kan opnieuw proberen' }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "get-status",
+      "name": "Get status",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        700,
+        400
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT coalesce(s.state, 'unknown') AS state, s.left_s, s.retry_s, s.approver, s.until_text\n  FROM (SELECT 1) one LEFT JOIN LATERAL (SELECT CASE\n      WHEN r.state = 'processing' THEN 'approving'\n      WHEN r.state = 'revoking' THEN 'approved'\n      WHEN r.state = 'pending' AND r.created < now() - interval '15 minutes' THEN 'expired'\n      WHEN r.state = 'approved' AND r.until < now() THEN 'unknown'\n      WHEN r.state = 'ended' THEN 'unknown'\n      WHEN r.state = 'revoked' AND r.until < now() - interval '25 minutes' THEN 'unknown'\n      WHEN r.state IN ('denied','expired') AND r.created < now() - interval '25 minutes' THEN 'unknown'\n      ELSE r.state END AS state,\n    greatest(0, 900 - extract(epoch FROM now() - r.created))::int AS left_s,\n    greatest(0, 600 - extract(epoch FROM now() - r.created))::int AS retry_s,\n    r.approver, to_char(r.until AT TIME ZONE 'Europe/Brussels', 'DD/MM HH24:MI') AS until_text\n    FROM gastwifi.requests r WHERE r.ip = $1 ORDER BY r.created DESC LIMIT 1) s ON true",
+        "options": {
+          "queryReplacement": "={{ [String($('Status').first().json.body.ip || '')] }}"
+        }
+      }
+    },
+    {
+      "id": "reply-status",
+      "name": "Reply status",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1350,
+        480
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: $json.state, left: $json.left_s, retry: $json.retry_s, by: $json.state === 'denied' ? null : $json.approver, until: $json.until_text }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "decide",
+      "name": "Decide",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        700,
+        700
+      ],
+      "parameters": {
+        "jsCode": "const { choice, requestId, messageTs, userName } = $('Action').first().json.body || {};\nconst now = DateTime.now().setZone('Europe/Brussels');\nconst tomorrow = now.plus({ days: 1 }).set({ hour: 23, minute: 0, second: 0, millisecond: 0 });\nconst table = { '12h': 720, tomorrow: Math.ceil(tomorrow.diff(now, 'minutes').minutes), '7d': 10080, deny: 0, revoke: 0 };\nif (!requestId || !Object.hasOwn(table, choice)) return [];\nconst minutes = table[choice];\n// shown to the guest and in Slack: the bridge already cleaned it, but nothing from outside is trusted here\nconst approver = String(userName || '').replace(/[\\p{C}<>&|*_~`]/gu, '').trim().slice(0, 40) || 'een bewoner';\nreturn [{ json: { requestId: String(requestId), choice, minutes, approver, messageTs: messageTs || null,\n  untilText: now.plus({ minutes }).toFormat('dd/MM HH:mm') } }];"
+      }
+    },
+    {
+      "id": "take",
+      "name": "Take",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1150,
+        700
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE gastwifi.requests SET claimed = now(), approver = $3, state = CASE\n      WHEN created < now() - interval '15 minutes' THEN 'expired'\n      WHEN $2 = 'deny' THEN 'denied' ELSE 'processing' END\n    WHERE id = $1 AND state = 'pending' RETURNING name, client_id, ts, state, mac),\n    f AS (DELETE FROM gastwifi.devices WHERE mac IN (SELECT mac FROM u WHERE state = 'denied'))\n  SELECT coalesce((SELECT state FROM u), 'gone') AS state, (SELECT name FROM u) AS name,\n    (SELECT client_id FROM u) AS client_id, (SELECT ts FROM u) AS ts",
+        "options": {
+          "queryReplacement": "={{ [$json.requestId, $json.choice, $json.approver] }}"
+        }
+      }
+    },
+    {
+      "id": "authorize",
+      "name": "Authorize",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1350,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Authorize",
+              "leftValue": "={{ $json.state === 'processing' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "unifi-authorize",
+      "name": "UniFi authorize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1950,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.unifi }}/sites/{{ $('Config').first().json.siteId }}/clients/{{ $('Take').first().json.client_id }}/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'AUTHORIZE_GUEST_ACCESS', timeLimitMinutes: $('Decide').first().json.minutes }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "mark-approved",
+      "name": "Mark approved",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2150,
+        550
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE gastwifi.requests SET state = 'approved', until = now() + make_interval(mins => $2::int)\n      WHERE id = $1 AND state = 'processing' RETURNING id, mac, name),\n    k AS (INSERT INTO gastwifi.devices (mac, name, approved) SELECT mac, name, now() FROM u\n      ON CONFLICT (mac) DO UPDATE SET name = EXCLUDED.name, approved = EXCLUDED.approved)\n  SELECT id FROM u",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').first().json.requestId, $('Decide').first().json.minutes] }}"
+        }
+      }
+    },
+    {
+      "id": "back-to-pending",
+      "name": "Back to pending",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        2150,
+        750
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE gastwifi.requests SET state = 'pending', claimed = NULL WHERE id = $1 AND state = 'processing' RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').first().json.requestId] }}"
+        }
+      }
+    },
+    {
+      "id": "report-authorize-failure",
+      "name": "Report authorize failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2350,
+        750
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, thread_ts: $('Decide').first().json.messageTs || $('Take').first().json.ts, text: '⚠️ Toelaten mislukt, klik opnieuw' }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "result-text",
+      "name": "Result text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2350,
+        550
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nconst t = $('Take').first().json;\nconst ts = d.messageTs || t.ts;\nconst text = t.state === 'processing' ? `✅ ${t.name} toegelaten door ${d.approver} tot ${d.untilText}`\n  : t.state === 'denied' ? `⛔ ${t.name} geweigerd door ${d.approver}`\n  : t.state === 'expired' ? `⌛ Aanvraag van ${t.name} verlopen` : null;\n// 'gone': someone else already handled it, leave the message alone\nreturn text && ts ? [{ json: { ts, text, revokeId: t.state === 'processing' ? d.requestId : null } }] : [];"
+      }
+    },
+    {
+      "id": "expire",
+      "name": "Expire",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        700,
+        1100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE gastwifi.requests SET state = 'expired'\n      WHERE (state = 'pending' AND created < now() - interval '15 minutes')\n         OR (state = 'processing' AND claimed < now() - interval '5 minutes')\n      RETURNING name, ts, 'expired'::text AS kind),\n    e AS (UPDATE gastwifi.requests SET state = 'ended' WHERE state = 'approved' AND until < now()\n      RETURNING name, ts, 'ended'::text AS kind),\n    r AS (UPDATE gastwifi.requests SET state = 'approved'\n      WHERE state = 'revoking' AND claimed < now() - interval '5 minutes'),\n    d AS (DELETE FROM gastwifi.requests WHERE state NOT IN ('pending','processing','revoking')\n      AND greatest(created, coalesce(until, created)) < now() - interval '1 day'),\n    f AS (DELETE FROM gastwifi.devices WHERE approved < now() - interval '90 days')\n  SELECT coalesce(json_agg(x), '[]'::json) AS rows FROM (SELECT * FROM u UNION ALL SELECT * FROM e) x",
+        "options": {}
+      }
+    },
+    {
+      "id": "expired-messages",
+      "name": "Expired messages",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        950,
+        1100
+      ],
+      "parameters": {
+        "jsCode": "return ($input.first().json.rows || []).filter((r) => r.ts).map((r) => ({ json: { ts: r.ts,\n  text: r.kind === 'ended' ? `⌛ Toegang van ${r.name} afgelopen` : `⌛ Aanvraag van ${r.name} verlopen` } }));"
+      }
+    },
+    {
+      "id": "update-message",
+      "name": "Update message",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        2700,
+        900
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.update",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, ts: $json.ts, text: $json.text, blocks: [{ type: 'section', text: { type: 'plain_text', text: $json.text } }].concat($json.revokeId ? [{ type: 'actions', elements: [{ type: 'button', action_id: 'guest_revoke', value: $json.revokeId, style: 'danger', text: { type: 'plain_text', text: 'Intrekken' }, confirm: { title: { type: 'plain_text', text: 'Toegang intrekken?' }, text: { type: 'plain_text', text: 'Het toestel verliest meteen zijn internettoegang.' }, confirm: { type: 'plain_text', text: 'Intrekken' }, deny: { type: 'plain_text', text: 'Annuleren' } } }] }] : []) }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "reply-action",
+      "name": "Reply action",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        120,
+        850
+      ],
+      "parameters": {
+        "respondWith": "noData",
+        "options": {}
+      }
+    },
+    {
+      "id": "check-hello",
+      "name": "Check hello",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        950,
+        400
+      ],
+      "parameters": {
+        "jsCode": "const cfg = $('Config').first().json;\nconst body = $('Status').first().json.body || {};\nconst row = $input.first().json;\nconst ip = String(body.ip || '');\nconst hello = (row.state === 'unknown' || row.state === 'approved' && row.retry_s < 540) && body.hello === true\n  && /^(\\d{1,3}\\.){3}\\d{1,3}$/.test(ip) && ip.startsWith(cfg.guestPrefix);\nreturn [{ json: { ...row, ip, hello } }];"
+      }
+    },
+    {
+      "id": "hello",
+      "name": "Hello",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1150,
+        400
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Hello",
+              "leftValue": "={{ $json.hello }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "unifi-lookup",
+      "name": "UniFi lookup",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1350,
+        320
+      ],
+      "parameters": {
+        "method": "GET",
+        "url": "={{ $('Config').first().json.unifi }}/sites/{{ $('Config').first().json.siteId }}/clients?filter={{ encodeURIComponent(\"ipAddress.eq('\" + $json.ip + \"')\") }}",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        }
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "find-known",
+      "name": "Find known",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1550,
+        320
+      ],
+      "parameters": {
+        "jsCode": "const ip = $('Check hello').first().json.ip;\nconst c = ($input.first().json.data || []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\n// a failed lookup must not turn an approved guest back into a new one\nconst failed = !Array.isArray($input.first().json.data);\nconst authorized = c?.access?.authorized === true || failed && $('Check hello').first().json.state === 'approved';\n// an authorized device needs no request, so it must not use up its automatic one either\nreturn [{ json: { mac: c && !authorized ? String(c.macAddress || '') : '', authorized } }];"
+      }
+    },
+    {
+      "id": "known-device",
+      "name": "Known device",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1750,
+        320
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "SELECT name, auto FROM gastwifi.known($1)",
+        "options": {
+          "queryReplacement": "={{ [$json.mac] }}"
+        }
+      }
+    },
+    {
+      "id": "reply-hello",
+      "name": "Reply hello",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [
+        1950,
+        320
+      ],
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ state: $('Find known').first().json.authorized ? 'approved' : 'unknown', by: $('Find known').first().json.authorized ? $('Check hello').first().json.approver : null, until: $('Find known').first().json.authorized ? $('Check hello').first().json.until_text : null, name: $json.name, auto: $json.auto === true }) }}",
+        "options": {}
+      }
+    },
+    {
+      "id": "revoke",
+      "name": "Revoke",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        950,
+        700
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Revoke",
+              "leftValue": "={{ $json.choice === 'revoke' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "announce",
+      "name": "Announce",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1550,
+        600
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nconst t = $('Take').first().json;\nconst button = (id, text, style) => ({ type: 'button', action_id: id, value: d.requestId,\n  text: { type: 'plain_text', text }, ...(style ? { style } : {}) });\nconst text = `⏳ ${t.name} wordt toegelaten door ${d.approver}…`;\nreturn [{ json: { ts: d.messageTs || t.ts, text, blocks: [\n  { type: 'section', text: { type: 'plain_text', text } },\n  { type: 'actions', elements: [button('guest_12h', '12 uur', 'primary'), button('guest_tomorrow', 'Tot morgen 23u'),\n    button('guest_7d', '7 dagen'), button('guest_deny', 'Weigeren', 'danger')] },\n] } }];"
+      }
+    },
+    {
+      "id": "announce-approval",
+      "name": "Announce approval",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1750,
+        600
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.update",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, ts: $json.ts, text: $json.text, blocks: $json.blocks }) }}"
+      },
+      "onError": "continueRegularOutput"
+    },
+    {
+      "id": "let-guest-read",
+      "name": "Let guest read",
+      "type": "n8n-nodes-base.wait",
+      "typeVersion": 1.1,
+      "position": [
+        1850,
+        480
+      ],
+      "parameters": {
+        "amount": 6,
+        "unit": "seconds"
+      },
+      "webhookId": "guest-approve-wait"
+    },
+    {
+      "id": "take-revoke",
+      "name": "Take revoke",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1150,
+        1000
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE gastwifi.requests SET state = 'revoking', claimed = now()\n      WHERE id = $1 AND state = 'approved' AND until > now() RETURNING name, client_id, ts)\n  SELECT coalesce((SELECT 'revoking' FROM u), 'gone') AS state, (SELECT name FROM u) AS name,\n    (SELECT client_id FROM u) AS client_id, (SELECT ts FROM u) AS ts",
+        "options": {
+          "queryReplacement": "={{ [$json.requestId] }}"
+        }
+      }
+    },
+    {
+      "id": "revocable",
+      "name": "Revocable",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [
+        1350,
+        1000
+      ],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "combinator": "and",
+          "conditions": [
+            {
+              "id": "Revocable",
+              "leftValue": "={{ $json.state === 'revoking' }}",
+              "rightValue": "",
+              "operator": {
+                "type": "boolean",
+                "operation": "true",
+                "singleValue": true
+              }
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "unifi-unauthorize",
+      "name": "UniFi unauthorize",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1550,
+        1000
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "={{ $('Config').first().json.unifi }}/sites/{{ $('Config').first().json.siteId }}/clients/{{ $('Take revoke').first().json.client_id }}/actions",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ action: 'UNAUTHORIZE_GUEST_ACCESS' }) }}"
+      },
+      "onError": "continueErrorOutput"
+    },
+    {
+      "id": "mark-revoked",
+      "name": "Mark revoked",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1750,
+        950
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "WITH u AS (UPDATE gastwifi.requests SET state = 'revoked', until = now()\n      WHERE id = $1 AND state = 'revoking' RETURNING id, mac),\n    f AS (DELETE FROM gastwifi.devices WHERE mac IN (SELECT mac FROM u))\n  SELECT id FROM u",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').first().json.requestId] }}"
+        }
+      }
+    },
+    {
+      "id": "revoke-text",
+      "name": "Revoke text",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1950,
+        950
+      ],
+      "parameters": {
+        "jsCode": "const d = $('Decide').first().json;\nconst t = $('Take revoke').first().json;\nconst ts = d.messageTs || t.ts;\nreturn ts ? [{ json: { ts, text: `🚫 Toegang van ${t.name} ingetrokken door ${d.approver}` } }] : [];"
+      }
+    },
+    {
+      "id": "back-to-approved",
+      "name": "Back to approved",
+      "type": "n8n-nodes-base.postgres",
+      "typeVersion": 2.6,
+      "position": [
+        1750,
+        1100
+      ],
+      "parameters": {
+        "operation": "executeQuery",
+        "query": "UPDATE gastwifi.requests SET state = 'approved' WHERE id = $1 AND state = 'revoking' RETURNING id",
+        "options": {
+          "queryReplacement": "={{ [$('Decide').first().json.requestId] }}"
+        }
+      }
+    },
+    {
+      "id": "report-revoke-failure",
+      "name": "Report revoke failure",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        1950,
+        1100
+      ],
+      "parameters": {
+        "method": "POST",
+        "url": "https://slack.com/api/chat.postMessage",
+        "authentication": "genericCredentialType",
+        "genericAuthType": "httpHeaderAuth",
+        "options": {
+          "timeout": 8000
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, thread_ts: $('Decide').first().json.messageTs || $('Take revoke').first().json.ts, text: '⚠️ Intrekken mislukt (is het toestel nog verbonden?). Klik opnieuw of trek de toegang in via UniFi.' }) }}"
+      },
+      "onError": "continueErrorOutput"
+    }
+  ],
+  "connections": {
+    "Setup (run once)": {
+      "main": [
+        [
+          {
+            "node": "Create table",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Request": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Status": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Action": {
+      "main": [
+        [
+          {
+            "node": "Reply action",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Every minute": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Config": {
+      "main": [
+        [
+          {
+            "node": "Route",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Route": {
+      "main": [
+        [
+          {
+            "node": "Check input",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Get status",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Decide",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Expire",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check input": {
+      "main": [
+        [
+          {
+            "node": "Input ok",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Input ok": {
+      "main": [
+        [
+          {
+            "node": "UniFi clients",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply invalid",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UniFi clients": {
+      "main": [
+        [
+          {
+            "node": "Find client",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find client": {
+      "main": [
+        [
+          {
+            "node": "Claimable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claimable": {
+      "main": [
+        [
+          {
+            "node": "Claim",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply known",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Claim": {
+      "main": [
+        [
+          {
+            "node": "Notify",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Notify": {
+      "main": [
+        [
+          {
+            "node": "Build message",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply claim",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build message": {
+      "main": [
+        [
+          {
+            "node": "Post",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Post": {
+      "main": [
+        [
+          {
+            "node": "Posted",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Posted": {
+      "main": [
+        [
+          {
+            "node": "Save ts",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Release",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Save ts": {
+      "main": [
+        [
+          {
+            "node": "Reply pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Release": {
+      "main": [
+        [
+          {
+            "node": "Reply failed",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply failed": {
+      "main": [
+        [
+          {
+            "node": "Report post failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get status": {
+      "main": [
+        [
+          {
+            "node": "Check hello",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Decide": {
+      "main": [
+        [
+          {
+            "node": "Revoke",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Take": {
+      "main": [
+        [
+          {
+            "node": "Authorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Authorize": {
+      "main": [
+        [
+          {
+            "node": "Announce",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Result text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UniFi authorize": {
+      "main": [
+        [
+          {
+            "node": "Mark approved",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Back to pending",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back to pending": {
+      "main": [
+        [
+          {
+            "node": "Report authorize failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark approved": {
+      "main": [
+        [
+          {
+            "node": "Result text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expire": {
+      "main": [
+        [
+          {
+            "node": "Expired messages",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Result text": {
+      "main": [
+        [
+          {
+            "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Expired messages": {
+      "main": [
+        [
+          {
+            "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Reply action": {
+      "main": [
+        [
+          {
+            "node": "Config",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Check hello": {
+      "main": [
+        [
+          {
+            "node": "Hello",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Hello": {
+      "main": [
+        [
+          {
+            "node": "UniFi lookup",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Reply status",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "UniFi lookup": {
+      "main": [
+        [
+          {
+            "node": "Find known",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Find known": {
+      "main": [
+        [
+          {
+            "node": "Known device",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Known device": {
+      "main": [
+        [
+          {
+            "node": "Reply hello",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revoke": {
+      "main": [
+        [
+          {
+            "node": "Take revoke",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Take",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Announce": {
+      "main": [
+        [
+          {
+            "node": "Announce approval",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Announce approval": {
+      "main": [
+        [
+          {
+            "node": "Let guest read",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Let guest read": {
+      "main": [
+        [
+          {
+            "node": "UniFi authorize",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Take revoke": {
+      "main": [
+        [
+          {
+            "node": "Revocable",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revocable": {
+      "main": [
+        [
+          {
+            "node": "UniFi unauthorize",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        []
+      ]
+    },
+    "UniFi unauthorize": {
+      "main": [
+        [
+          {
+            "node": "Mark revoked",
+            "type": "main",
+            "index": 0
+          }
+        ],
+        [
+          {
+            "node": "Back to approved",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Mark revoked": {
+      "main": [
+        [
+          {
+            "node": "Revoke text",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Revoke text": {
+      "main": [
+        [
+          {
+            "node": "Update message",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Back to approved": {
+      "main": [
+        [
+          {
+            "node": "Report revoke failure",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1",
+    "saveDataSuccessExecution": "none",
+    "timezone": "Europe/Brussels"
+  }
+}

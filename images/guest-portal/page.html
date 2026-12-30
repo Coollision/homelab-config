@@ -1,0 +1,214 @@
+<!doctype html><html lang="nl"><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Gastwifi</title>
+<style nonce="{{NONCE}}">body{font-family:system-ui,sans-serif;max-width:24rem;margin:2rem auto;padding:0 1rem;line-height:1.4}
+input,button{font-size:1.1rem;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0}
+progress{width:100%;height:.8rem}small,.q{color:GrayText}.big{font-size:1.2rem;margin:.3rem 0}
+li{margin:.5rem 0}ol{padding-left:1.2rem}[hidden]{display:none}
+/* seasonal cat, same calendar as the doorbell */
+:root{--accent:#2f6fde}
+button:not(#ax){background:var(--accent);color:#fff;border:0;border-radius:.6rem}button:disabled{opacity:.5}
+input{border-radius:.6rem;border:1px solid GrayText}h1{text-align:center;margin:.4rem 0}
+#th{text-align:center}#th img{width:min(100%,17rem);aspect-ratio:1;border-radius:1.4rem}
+.fx{display:none;position:fixed;top:-2rem;pointer-events:none;font-size:1.4rem;animation:fall 2.6s linear infinite}
+.yay .fx{display:block}
+.f1{left:6%}.f2{left:20%;animation-delay:-.9s}.f3{left:38%;animation-delay:-1.7s}.f4{left:60%;animation-delay:-.4s}
+.f5{left:78%;animation-delay:-1.3s}.f6{left:92%;animation-delay:-2.1s}
+@keyframes fall{to{transform:translateY(105vh) rotate(360deg)}}
+@media (prefers-reduced-motion:reduce){.yay .fx{display:none}}
+#cap{min-height:1.4em;margin:.3rem 0;font-weight:600;color:var(--accent)}
+#th img{animation:pop .5s ease-out}@keyframes pop{from{transform:scale(.6);opacity:0}}</style>
+<div id="th"></div>
+<h1>Gastwifi</h1>
+<form id="f" hidden><p id="hi" hidden></p>
+<label for="n">Wie ben je?</label><input id="n" maxlength="40" required autocomplete="name">
+<button id="go">Toegang vragen</button>
+<p id="au" hidden><span id="at"></span><button type="button" id="ax">Niet versturen</button></p>
+<small>Je naam en toestel worden naar de bewoners gestuurd. Zij beslissen of en hoe lang je online mag.</small></form>
+<section id="w" hidden><h2 id="wt"></h2>
+<div id="wp"><progress id="pb" max="900" value="900" aria-label="Resterende tijd van je aanvraag"></progress>
+<p class="big" id="wl"></p>
+<ol><li>Je aanvraag is naar de bewoners gestuurd. Meestal reageren ze binnen enkele minuten.</li>
+<li>Laat dit venster open: het werkt zichzelf bij.</li>
+<li>Na de goedkeuring kan dit venster vanzelf sluiten en kan de wifi enkele seconden wegvallen.
+Dat is normaal, daarna heb je internet.</li>
+<li class="q">Venster toch gesloten? Je aanvraag blijft lopen. Kies op een iPhone
+&ldquo;Gebruik zonder internet&rdquo; om verbonden te blijven.</li></ol></div>
+<div id="wa" hidden><p class="big">Je wordt nu verbonden&hellip;</p>
+<p>Dit venster kan vanzelf sluiten en de wifi kan enkele seconden wegvallen. Dat is normaal:
+daarna heb je internet.</p></div></section>
+<section id="d" hidden><h2>Je bent verbonden</h2><p class="big" id="dt"></p>
+<p>Je hebt nu internet en mag dit venster sluiten. Veel plezier!</p></section>
+<section id="e" hidden><h2 id="eh"></h2><p id="et"></p><p id="ec"></p><button type="button" id="rb"></button></section>
+<p id="s" role="status" class="q"></p>
+<script nonce="{{NONCE}}">
+const $ = (id) => document.getElementById(id);
+const END = {
+  denied: ['Niet toegelaten', 'De aanvraag is geweigerd.'],
+  expired: ['Geen antwoord', 'Niemand heeft binnen het kwartier gereageerd. Spreek de bewoners even aan en vraag opnieuw.'],
+  revoked: ['Toegang ingetrokken', 'Je toegang tot de gastwifi is ingetrokken.'],
+  busy: ['Even druk', 'Er staan te veel aanvragen open. Probeer het over enkele minuten opnieuw.'],
+  unknown: ['Niet gelukt', 'Je toestel kon niet aangemeld worden. Wacht een halve minuut en probeer opnieuw.'],
+  error: ['Niet gelukt', 'Er ging iets mis. Probeer het opnieuw.']
+};
+const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+// ?ok marks the one reload after approval, see settle()
+let cur = '', timer, left = 0, retry = 0, auto = 0, fails = 0, settled = location.search.includes('ok');
+function view(id) { for (const v of ['f', 'w', 'd', 'e']) $(v).hidden = v !== id; }
+function draw() {
+  $('pb').value = left;
+  $('wl').textContent = left > 0 ? 'Je aanvraag blijft nog ' + clock(left) + ' geldig.' : 'Je aanvraag verloopt nu.';
+  $('ec').textContent = retry > 0 ? 'Opnieuw vragen kan over ' + clock(retry) + '.' : '';
+  $('rb').disabled = retry > 0;
+  if (auto > 0) $('at').textContent = 'Je aanvraag wordt over ' + auto + ' s vanzelf verstuurd. ';
+}
+function render(i, first) {
+  clearTimeout(timer);
+  fails = 0;
+  $('s').textContent = '';
+  cur = i.state;
+  if (cur === 'pending' || cur === 'approving') {
+    const ok = cur === 'approving';
+    $('wt').textContent = !ok ? 'Wachten op goedkeuring' : i.by ? 'Goedgekeurd door ' + i.by : 'Goedgekeurd';
+    $('wp').hidden = ok;
+    $('wa').hidden = !ok;
+    left = i.left || left || 900;
+    view('w');
+    timer = setTimeout(poll, ok ? 2000 : 3000);
+  } else if (cur === 'approved') {
+    $('dt').textContent = i.by && i.until ? 'Goedgekeurd door ' + i.by + ', geldig tot ' + i.until + '.'
+      : i.until ? 'Je toegang is geldig tot ' + i.until + '.' : 'Dit toestel heeft al toegang.';
+    view('d');
+    settle();
+  } else if (first && cur === 'unknown') {
+    // on first load 'unknown' only means: nothing asked yet
+    if (i.name) {
+      $('n').value = i.name;
+      $('hi').textContent = 'Welkom terug, ' + i.name + '.';
+      $('hi').hidden = false;
+      if (i.auto) { auto = 6; $('au').hidden = false; }
+    }
+    view('f');
+  } else {
+    const [head, text] = END[cur] || END.error;
+    $('eh').textContent = head;
+    $('et').textContent = text;
+    $('rb').textContent = cur === 'denied' || cur === 'expired' || cur === 'revoked' ? 'Opnieuw vragen' : 'Opnieuw proberen';
+    retry = cur === 'denied' ? i.retry : 0;
+    view('e');
+  }
+  draw();
+}
+// a failed poll while waiting is usually the wifi dropping for a moment: keep waiting, do not show an error
+function failed(first) {
+  if (cur === 'pending' || cur === 'approving') {
+    if (++fails > 1) $('s').textContent = 'Even geen verbinding. We proberen het opnieuw\u2026';
+    clearTimeout(timer);
+    timer = setTimeout(poll, 3000);
+  } else if (first) { cur = 'unknown'; view('f'); } else render({ state: 'error' });
+}
+async function call(url, opts, first) {
+  let i;
+  try { i = await (await fetch(url, opts)).json(); } catch { return failed(first); }
+  if (!i || typeof i.state !== 'string' || i.state === 'error' && (first || cur === 'pending' || cur === 'approving')) return failed(first);
+  render(i, first);
+}
+function poll() { call('/status'); }
+// Android and iOS only check for internet again when the page navigates: one reload makes the sign-in
+// window notice the access (it then closes itself or shows its own "done" button)
+function settle(tries = 0) {
+  if (settled) return;
+  settled = true;
+  setTimeout(async () => {
+    try { await fetch('/status'); location.replace('/?ok'); } catch { settled = false; if (tries < 5) settle(tries + 1); }
+  }, 2500);
+}
+function submit() {
+  auto = 0;
+  $('au').hidden = true;
+  const name = $('n').value.trim();
+  if (!name) return;
+  $('go').disabled = true;
+  call('/request', { method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ name }) }).finally(() => { $('go').disabled = false; });
+}
+function cancelAuto() { auto = 0; $('au').hidden = true; }
+$('f').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+$('ax').addEventListener('click', cancelAuto);
+$('n').addEventListener('input', cancelAuto);
+$('rb').addEventListener('click', () => { cur = 'unknown'; view('f'); });
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden && (cur === 'pending' || cur === 'approving')) { clearTimeout(timer); poll(); }
+});
+setInterval(() => {
+  if (cur === 'pending' && left > 0) left--;
+  if (retry > 0) retry--;
+  if (auto > 0 && --auto === 0) submit();
+  draw();
+}, 1000);
+// same seasons as the doorbell automation; ?thema=kerst previews another one
+function easter(y) {
+  const a = y % 19, b = Math.floor(y / 100), c = y % 100;
+  const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+  const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+  const m = Math.floor((a + 11 * h + 22 * l) / 451), t = h + l - 7 * m + 114;
+  return new Date(y, Math.floor(t / 31) - 1, (t % 31) + 1);
+}
+function season(now) {
+  const md = (now.getMonth() + 1) * 100 + now.getDate();
+  const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - easter(now.getFullYear())) / 864e5);
+  if (days >= -2 && days <= 1) return 'pasen';
+  if (md >= 1015 && md <= 1101) return 'halloween';
+  if (md >= 1115 && md <= 1206) return 'sint';
+  if (md >= 1207 && md <= 1230) return 'kerst';
+  if (md >= 1231 || md <= 106) return 'nieuwjaar';
+  return 'hallo';
+}
+// name of the animation, button colour taken from its background, what falls on approval, alt text
+const THEMES = {
+  hallo: ['hello', '#2f6fde', '\u{1F43E}', 'Hello!'],
+  pasen: ['easter', '#b5568f', '\u{1F95A}', 'Zalig Pasen!'],
+  halloween: ['halloween', '#6b3fa0', '\u{1F383}', 'Boo!'],
+  sint: ['sinterklaas', '#b3202a', '\u{1F36C}', 'Dag Sint!'],
+  kerst: ['xmas', '#1e7a46', '\u2744\uFE0F', 'Merry Xmas!'],
+  nieuwjaar: ['newyear', '#3a4aa8', '\u{1F389}', 'Happy New Year!'],
+};
+const asked = new URLSearchParams(location.search).get('thema');
+const theme = Object.hasOwn(THEMES, asked) ? asked : season(new Date());
+const [anim, accent, bit, alt] = THEMES[theme];
+document.documentElement.style.setProperty('--accent', accent);
+const cat = document.createElement('img');
+cat.alt = alt;
+cat.onerror = () => cat.remove();
+cat.src = '/cat/' + anim + '.webp';
+$('th').append(cat);
+for (let i = 1; i <= 6; i++) {
+  const s = document.createElement('span');
+  s.className = 'fx f' + i;
+  s.textContent = bit;
+  s.setAttribute('aria-hidden', 'true');
+  document.body.append(s);
+}
+// approved: confetti, and the cat peeks up once more
+new MutationObserver(() => {
+  document.body.classList.toggle('yay', !$('d').hidden);
+  if (!$('d').hidden) cat.src = '/cat/' + anim + '.webp?yay';
+}).observe($('d'), { attributes: true, attributeFilter: ['hidden'] });
+// a line from the cat under its picture, following what the page shows
+const cap = document.createElement('p');
+cap.id = 'cap';
+$('th').append(cap);
+const WAITING = ['De kat gaat even miauwen bij de baasjes…', 'Snuffelt aan je aanvraag… 🐾',
+  'Nog even geduld, koekje erbij? 🍪', 'De kat tikt de baasjes op de schouder…'];
+let line = 0;
+function purr() {
+  cap.textContent = !$('d').hidden ? 'Prrr… welkom binnen! 🎉'
+    : !$('e').hidden ? 'De kat haalt de schouders op 🤷'
+    : !$('w').hidden ? ($('wa').hidden ? WAITING[line % WAITING.length] : 'Joepie, de deur gaat open! 🚪')
+    : 'Miauw! Wie staat daar?';
+}
+for (const id of ['f', 'w', 'wa', 'd', 'e']) new MutationObserver(purr).observe($(id), { attributes: true, attributeFilter: ['hidden'] });
+setInterval(() => { line++; purr(); }, 6000);
+purr();
+call('/status?hello=1', undefined, true);
+</script></html>
