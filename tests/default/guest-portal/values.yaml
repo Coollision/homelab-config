@@ -306,7 +306,10 @@ configMaps:
           const got = await poll.answer;
           const now = requests.get(ip);
           if (now && (now.posting || now.blockUntil !== poll.block)) return now.info;
-          requests.set(ip, { info: got, checked: Date.now(), blockUntil: now?.blockUntil ?? 0, posting: false, hello: poll.hello });
+          // access that is gone (revoked, removed in UniFi) lifts the ten-minute lock
+          const free = got.state === 'unknown' || got.state === 'revoked';
+          const block = free ? Math.min(now?.blockUntil ?? 0, Date.now() + COOLDOWN_MS) : now?.blockUntil ?? 0;
+          requests.set(ip, { info: got, checked: Date.now(), blockUntil: block, posting: false, hello: poll.hello });
           return got;
         }
 
@@ -323,7 +326,7 @@ configMaps:
           try {
             const got = await n8n('guest-request', { ip, name });
             // a request that never reached Slack must not lock the guest out for ten minutes
-            done(got, got.state === 'unknown' || got.state === 'busy' ? COOLDOWN_MS : RETRY_MS);
+            done(got, got.state === 'pending' || got.state === 'denied' ? RETRY_MS : COOLDOWN_MS);
             return got;
           } catch (err) {
             done(info(), 5000);
