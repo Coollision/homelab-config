@@ -135,7 +135,26 @@ configMaps:
         <style nonce="${nonce}">body{font-family:system-ui,sans-serif;max-width:24rem;margin:2rem auto;padding:0 1rem;line-height:1.4}
         input,button{font-size:1.1rem;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0}
         progress{width:100%;height:.8rem}small,.q{color:GrayText}.big{font-size:1.2rem;margin:.3rem 0}
-        li{margin:.5rem 0}ol{padding-left:1.2rem}[hidden]{display:none}</style>
+        li{margin:.5rem 0}ol{padding-left:1.2rem}[hidden]{display:none}
+        /* seasonal cat, same calendar as the doorbell */
+        :root{--accent:#2f6fde}
+        button:not(#ax){background:var(--accent);color:#fff;border:0;border-radius:.6rem}button:disabled{opacity:.5}
+        input{border-radius:.6rem;border:1px solid GrayText}h1{text-align:center;margin:.2rem 0}
+        #th{text-align:center}#th svg{width:11rem;height:11rem}#th p{margin:0;font-size:1.15rem;color:var(--accent);font-weight:600}
+        .paw,.eyes,.tail{transform-box:fill-box}
+        .paw{transform-origin:50% 100%;animation:wave 1.4s ease-in-out infinite}
+        .eyes{transform-origin:center;animation:blink 4s infinite}
+        .tail{transform-origin:0 100%;animation:wag 2.2s ease-in-out infinite}
+        .fx{position:fixed;top:-2rem;pointer-events:none;font-size:1.4rem;animation:fall 6s linear infinite}
+        .f1{left:6%}.f2{left:20%;animation-delay:-2s}.f3{left:38%;animation-delay:-4s}.f4{left:60%;animation-delay:-1s}
+        .f5{left:78%;animation-delay:-3s}.f6{left:92%;animation-delay:-5s}.yay .fx{animation-duration:2.6s}
+        .yay .paw{animation-duration:.5s}
+        @keyframes wave{0%,100%{transform:rotate(-12deg)}50%{transform:rotate(18deg)}}
+        @keyframes blink{0%,92%,100%{transform:scaleY(1)}96%{transform:scaleY(.1)}}
+        @keyframes wag{0%,100%{transform:rotate(-8deg)}50%{transform:rotate(14deg)}}
+        @keyframes fall{to{transform:translateY(105vh) rotate(360deg)}}
+        @media (prefers-reduced-motion:reduce){.paw,.eyes,.tail{animation:none}.fx{display:none}}</style>
+        <div id="th"></div>
         <h1>Gastwifi</h1>
         <form id="f" hidden><p id="hi" hidden></p>
         <label for="n">Wie ben je?</label><input id="n" maxlength="40" required autocomplete="name">
@@ -263,6 +282,66 @@ configMaps:
           if (auto > 0 && --auto === 0) submit();
           draw();
         }, 1000);
+        // same seasons as the doorbell automation; ?thema=kerst previews another one
+        function easter(y) {
+          const a = y % 19, b = Math.floor(y / 100), c = y % 100;
+          const h = (19 * a + b - Math.floor(b / 4) - Math.floor((b - Math.floor((b + 8) / 25) + 1) / 3) + 15) % 30;
+          const l = (32 + 2 * (b % 4) + 2 * Math.floor(c / 4) - h - (c % 4)) % 7;
+          const m = Math.floor((a + 11 * h + 22 * l) / 451), t = h + l - 7 * m + 114;
+          return new Date(y, Math.floor(t / 31) - 1, (t % 31) + 1);
+        }
+        function season(now) {
+          const md = (now.getMonth() + 1) * 100 + now.getDate();
+          const days = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()) - easter(now.getFullYear())) / 864e5);
+          if (days >= -2 && days <= 1) return 'pasen';
+          if (md >= 1015 && md <= 1101) return 'halloween';
+          if (md >= 1115 && md <= 1206) return 'sint';
+          if (md >= 1207 && md <= 1230) return 'kerst';
+          if (md >= 1231 || md <= 106) return 'nieuwjaar';
+          return 'hallo';
+        }
+        const THEMES = {
+          hallo: ['#2f6fde', 'Welkom!', '\\u{1F43E}', ''],
+          pasen: ['#8b5cc7', 'Vrolijk Pasen!', '\\u{1F95A}',
+            '<ellipse cx="68" cy="34" rx="9" ry="26" fill="#f3a94b"/><ellipse cx="132" cy="34" rx="9" ry="26" fill="#f3a94b"/>' +
+            '<ellipse cx="68" cy="34" rx="4" ry="18" fill="#f7bfd0"/><ellipse cx="132" cy="34" rx="4" ry="18" fill="#f7bfd0"/>'],
+          halloween: ['#d9650b', 'Boe! Welkom', '\\u{1F383}',
+            '<path d="M62 62 100 4l38 58z" fill="#3b2457"/><ellipse cx="100" cy="62" rx="58" ry="9" fill="#3b2457"/>' +
+            '<path d="M74 48h52l6 9H68z" fill="#f28c1b"/>'],
+          sint: ['#b3202a', 'Fijne Sinterklaas!', '\\u{1F36C}',
+            '<path d="M66 62C62 30 100 6 100 6s38 24 34 56z" fill="#c8202c"/><path d="M95 22h10v40H95zM82 34h36v9H82z" fill="#e8b33a"/>'],
+          kerst: ['#1e7a46', 'Vrolijk kerstfeest!', '\\u2744\\uFE0F',
+            '<path d="M60 62C70 20 120 8 152 52l-12 6z" fill="#c8202c"/><circle cx="153" cy="55" r="9" fill="#fff"/>' +
+            '<rect x="56" y="55" width="88" height="14" rx="7" fill="#fff"/>'],
+          nieuwjaar: ['#7a3fd1', 'Gelukkig nieuwjaar!', '\\u{1F389}',
+            '<path d="M76 58 100 6l24 52z" fill="#7a3fd1"/><path d="M87 34h26l5 11H82z" fill="#f2c230"/><circle cx="100" cy="7" r="7" fill="#f2c230"/>'],
+        };
+        const asked = new URLSearchParams(location.search).get('thema');
+        const theme = THEMES[asked] ? asked : season(new Date());
+        const [accent, greeting, bit, hat] = THEMES[theme];
+        document.documentElement.style.setProperty('--accent', accent);
+        const CAT =
+          '<svg viewBox="0 0 200 200" role="img" aria-label="Zwaaiende kat">' +
+          '<path class="tail" d="M140 182c34 4 44-22 30-40" fill="none" stroke="#f3a94b" stroke-width="13" stroke-linecap="round"/>' +
+          '<ellipse cx="100" cy="164" rx="46" ry="32" fill="#f3a94b"/><ellipse cx="100" cy="174" rx="24" ry="20" fill="#fde3bd"/>' +
+          '<path d="M52 92 56 46l34 24zM148 92l-4-46-34 24z" fill="#f3a94b"/><path d="M60 72 62 56l13 10zM140 72l-2-16-13 10z" fill="#f7bfd0"/>' +
+          '<circle cx="100" cy="106" r="50" fill="#f3a94b"/><ellipse cx="100" cy="124" rx="26" ry="18" fill="#fde3bd"/>' +
+          '<g class="eyes" fill="#33241a"><ellipse cx="80" cy="103" rx="6" ry="9"/><ellipse cx="120" cy="103" rx="6" ry="9"/></g>' +
+          '<path d="M94 116h12l-6 7z" fill="#d9677f"/><path d="M100 123q-6 10-13 3M100 123q6 10 13 3" fill="none" stroke="#33241a" stroke-width="2.5"/>' +
+          '<path d="M72 118 38 112M72 126l-32 6M128 118l34-6M128 126l32 6" stroke="#8a6a50" stroke-width="2"/>' +
+          '<g class="paw"><rect x="34" y="136" width="22" height="40" rx="11" fill="#f3a94b"/><circle cx="45" cy="146" r="6" fill="#f7bfd0"/></g>';
+        $('th').innerHTML = CAT + hat + '</svg><p></p>';
+        $('th').querySelector('p').textContent = greeting;
+        for (let i = 1; i <= 6; i++) {
+          const s = document.createElement('span');
+          s.className = 'fx f' + i;
+          s.textContent = bit;
+          s.setAttribute('aria-hidden', 'true');
+          document.body.append(s);
+        }
+        // approved: the cat waves faster and it snows harder
+        new MutationObserver(() => document.body.classList.toggle('yay', !$('d').hidden))
+          .observe($('d'), { attributes: true, attributeFilter: ['hidden'] });
         call('/status?hello=1', undefined, true);
         </script></html>`;
 
