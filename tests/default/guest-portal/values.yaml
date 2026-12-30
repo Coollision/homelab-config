@@ -1,5 +1,6 @@
 # Captive portal page for guest Wi-Fi approval. The only thing guests can reach, on its own LB IP, so it holds no
 # credentials beyond the webhook secret and may only talk to n8n. n8n does the UniFi lookup and posts to Slack.
+# The page polls /status: waiting (time left), approved by whom and until when, denied, expired, revoked.
 deployment:
   image:
     repository: node
@@ -81,7 +82,7 @@ configMaps:
   - name: guest-portal-app
     data:
       portal.js: |
-        // Guest portal: :80 only redirects, :443 serves the form, POST /request and GET /status. No dependencies.
+        // Guest portal: :80 only redirects, :443 serves the page, POST /request and GET /status. No dependencies.
         const fs = require('fs');
         const http = require('http');
         const https = require('https');
@@ -90,72 +91,179 @@ configMaps:
         const { PORTAL_HOST, N8N_URL, SHARED_SECRET } = process.env;
         const RETRY_MS = 10 * 60 * 1000;
         const COOLDOWN_MS = 30 * 1000;
+        const HELLO_MS = 10 * 1000;
         const MAX_N8N_CALLS = 8;
         const MAX_CONNS_PER_IP = 8;
-        const STATES = ['pending', 'approved', 'denied', 'expired', 'unknown', 'busy'];
-        const requests = new Map(); // ip -> {state, checked, blockUntil, posting}
-        const polls = new Map(); // ip -> status promise in flight
+        const STATES = ['pending', 'approving', 'approved', 'denied', 'expired', 'revoked', 'unknown', 'busy'];
+        const requests = new Map(); // ip -> {info, checked, blockUntil, posting, hello}
+        const polls = new Map(); // ip -> status lookup in flight
         const conns = new Map(); // ip -> open sockets
         let active = 0;
+
+        const plain = (v, max) => (typeof v === 'string' ? v : '').replace(/[\p{C}<>&|*_~`]/gu, '').trim().slice(0, max);
+        const seconds = (v) => (Number.isFinite(+v) && +v > 0 ? Math.min(Math.round(+v), 86400) : 0);
+        // n8n's answer is never passed on as is: only known states and short plain fields reach the guest
+        const info = (json) => ({
+          state: STATES.includes(json?.state) ? json.state : 'unknown',
+          left: seconds(json?.left), // seconds until a pending request expires
+          retry: seconds(json?.retry), // seconds until a new request is accepted
+          by: plain(json?.by, 40),
+          until: plain(json?.until, 20),
+          name: plain(json?.name, 40), // remembered for a device that was let in before
+          auto: json?.auto === true,
+        });
 
         async function n8n(path, body) {
           active++;
           try {
-            return await call(path, body);
+            const res = await fetch(`${N8N_URL}/${path}`, {
+              method: 'POST',
+              headers: { 'content-type': 'application/json', 'x-guest-secret': SHARED_SECRET },
+              body: JSON.stringify(body),
+              signal: AbortSignal.timeout(10000),
+            });
+            if (!res.ok) throw new Error(`n8n ${path}: HTTP ${res.status}`);
+            return info(await res.json());
           } finally {
             active--;
           }
         }
 
-        async function call(path, body) {
-          const res = await fetch(`${N8N_URL}/${path}`, {
-            method: 'POST',
-            headers: { 'content-type': 'application/json', 'x-guest-secret': SHARED_SECRET },
-            body: JSON.stringify(body),
-            signal: AbortSignal.timeout(10000),
-          });
-          if (!res.ok) throw new Error(`n8n ${path}: HTTP ${res.status}`);
-          const json = await res.json();
-          return STATES.includes(json.state) ? json.state : 'unknown';
-        }
-
         const PAGE = (nonce) => `<!doctype html><html lang="nl"><meta charset="utf-8">
-        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Gastwifi</title>
-        <style nonce="${nonce}">body{font-family:system-ui,sans-serif;max-width:22rem;margin:3rem auto;padding:0 1rem}
-        input,button{font-size:1.1rem;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0}small{color:#666}</style>
+        <meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark">
+        <title>Gastwifi</title>
+        <style nonce="${nonce}">body{font-family:system-ui,sans-serif;max-width:24rem;margin:2rem auto;padding:0 1rem;line-height:1.4}
+        input,button{font-size:1.1rem;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0}
+        progress{width:100%;height:.8rem}small,.q{color:GrayText}.big{font-size:1.2rem;margin:.3rem 0}
+        li{margin:.5rem 0}ol{padding-left:1.2rem}[hidden]{display:none}</style>
         <h1>Gastwifi</h1>
-        <form id="f"><label for="n">Wie ben je?</label><input id="n" maxlength="40" required autocomplete="name">
-        <button>Toegang vragen</button><small>Je naam en toestel worden naar de beheerder gestuurd.</small></form>
-        <p id="s" role="status"></p>
+        <form id="f" hidden><p id="hi" hidden></p>
+        <label for="n">Wie ben je?</label><input id="n" maxlength="40" required autocomplete="name">
+        <button id="go">Toegang vragen</button>
+        <p id="au" hidden><span id="at"></span><button type="button" id="ax">Niet versturen</button></p>
+        <small>Je naam en toestel worden naar de bewoners gestuurd. Zij beslissen of en hoe lang je online mag.</small></form>
+        <section id="w" hidden><h2 id="wt"></h2>
+        <div id="wp"><progress id="pb" max="900" value="900" aria-label="Resterende tijd van je aanvraag"></progress>
+        <p class="big" id="wl"></p>
+        <ol><li>Je aanvraag is naar de bewoners gestuurd. Meestal reageren ze binnen enkele minuten.</li>
+        <li>Laat dit venster open: het werkt zichzelf bij.</li>
+        <li>Na de goedkeuring kan dit venster vanzelf sluiten en kan de wifi enkele seconden wegvallen.
+        Dat is normaal, daarna heb je internet.</li>
+        <li class="q">Venster toch gesloten? Je aanvraag blijft lopen. Kies op een iPhone
+        &ldquo;Gebruik zonder internet&rdquo; om verbonden te blijven.</li></ol></div>
+        <div id="wa" hidden><p class="big">Je wordt nu verbonden&hellip;</p>
+        <p>Dit venster kan vanzelf sluiten en de wifi kan enkele seconden wegvallen. Dat is normaal:
+        daarna heb je internet.</p></div></section>
+        <section id="d" hidden><h2>Je bent verbonden</h2><p class="big" id="dt"></p>
+        <p>Je hebt nu internet en mag dit venster sluiten. Veel plezier!</p></section>
+        <section id="e" hidden><h2 id="eh"></h2><p id="et"></p><p id="ec"></p><button type="button" id="rb"></button></section>
+        <p id="s" role="status" class="q"></p>
         <script nonce="${nonce}">
-        const f = document.getElementById('f'), s = document.getElementById('s');
-        const TEXT = {
-          pending: 'Aanvraag verstuurd. Je mag dit venster sluiten; zodra je bent toegelaten heb je internet.',
-          approved: 'Je bent verbonden. Veel plezier!',
-          denied: 'De aanvraag is geweigerd.',
-          expired: 'Niemand heeft gereageerd. Probeer het later opnieuw.',
-          busy: 'Er staan te veel aanvragen open. Probeer het later opnieuw.',
-          unknown: 'Je toestel kon niet aangemeld worden. Wacht een halve minuut en probeer opnieuw.',
-          error: 'Er ging iets mis. Probeer het opnieuw.'
+        const $ = (id) => document.getElementById(id);
+        const END = {
+          denied: ['Niet toegelaten', 'De aanvraag is geweigerd.'],
+          expired: ['Geen antwoord', 'Niemand heeft binnen het kwartier gereageerd. Spreek de bewoners even aan en vraag opnieuw.'],
+          revoked: ['Toegang ingetrokken', 'Je toegang tot de gastwifi is ingetrokken.'],
+          busy: ['Even druk', 'Er staan te veel aanvragen open. Probeer het over enkele minuten opnieuw.'],
+          unknown: ['Niet gelukt', 'Je toestel kon niet aangemeld worden. Wacht een halve minuut en probeer opnieuw.'],
+          error: ['Niet gelukt', 'Er ging iets mis. Probeer het opnieuw.']
         };
-        let timer;
-        function show(state, quiet) {
-          // on first load 'unknown' only means: nothing asked yet
-          s.textContent = quiet && state === 'unknown' ? '' : TEXT[state] ?? TEXT.error;
-          f.hidden = state === 'pending' || state === 'approved';
-          clearTimeout(timer);
-          if (state === 'pending') timer = setTimeout(poll, 5000);
+        const clock = (s) => Math.floor(s / 60) + ':' + String(s % 60).padStart(2, '0');
+        // ?ok marks the one reload after approval, see settle()
+        let cur = '', timer, left = 0, retry = 0, auto = 0, fails = 0, settled = location.search.includes('ok');
+        function view(id) { for (const v of ['f', 'w', 'd', 'e']) $(v).hidden = v !== id; }
+        function draw() {
+          $('pb').value = left;
+          $('wl').textContent = left > 0 ? 'Je aanvraag blijft nog ' + clock(left) + ' geldig.' : 'Je aanvraag verloopt nu.';
+          $('ec').textContent = retry > 0 ? 'Opnieuw vragen kan over ' + clock(retry) + '.' : '';
+          $('rb').disabled = retry > 0;
+          if (auto > 0) $('at').textContent = 'Je aanvraag wordt over ' + auto + ' s vanzelf verstuurd. ';
         }
-        async function call(url, opts, quiet) {
-          try { show((await (await fetch(url, opts)).json()).state, quiet); } catch { show('error'); }
+        function render(i, first) {
+          clearTimeout(timer);
+          fails = 0;
+          $('s').textContent = '';
+          cur = i.state;
+          if (cur === 'pending' || cur === 'approving') {
+            const ok = cur === 'approving';
+            $('wt').textContent = !ok ? 'Wachten op goedkeuring' : i.by ? 'Goedgekeurd door ' + i.by : 'Goedgekeurd';
+            $('wp').hidden = ok;
+            $('wa').hidden = !ok;
+            left = i.left || left || 900;
+            view('w');
+            timer = setTimeout(poll, ok ? 2000 : 3000);
+          } else if (cur === 'approved') {
+            $('dt').textContent = i.by && i.until ? 'Goedgekeurd door ' + i.by + ', geldig tot ' + i.until + '.'
+              : i.until ? 'Je toegang is geldig tot ' + i.until + '.' : 'Dit toestel heeft al toegang.';
+            view('d');
+            settle();
+          } else if (first && cur === 'unknown') {
+            // on first load 'unknown' only means: nothing asked yet
+            if (i.name) {
+              $('n').value = i.name;
+              $('hi').textContent = 'Welkom terug, ' + i.name + '.';
+              $('hi').hidden = false;
+              if (i.auto) { auto = 6; $('au').hidden = false; }
+            }
+            view('f');
+          } else {
+            const [head, text] = END[cur] || END.error;
+            $('eh').textContent = head;
+            $('et').textContent = text;
+            $('rb').textContent = cur === 'denied' || cur === 'expired' || cur === 'revoked' ? 'Opnieuw vragen' : 'Opnieuw proberen';
+            retry = cur === 'denied' ? i.retry : 0;
+            view('e');
+          }
+          draw();
+        }
+        // a failed poll while waiting is usually the wifi dropping for a moment: keep waiting, do not show an error
+        function failed(first) {
+          if (cur === 'pending' || cur === 'approving') {
+            if (++fails > 1) $('s').textContent = 'Even geen verbinding. We proberen het opnieuw\\u2026';
+            clearTimeout(timer);
+            timer = setTimeout(poll, 3000);
+          } else if (first) { cur = 'unknown'; view('f'); } else render({ state: 'error' });
+        }
+        async function call(url, opts, first) {
+          let i;
+          try { i = await (await fetch(url, opts)).json(); } catch { return failed(first); }
+          if (!i || typeof i.state !== 'string' || i.state === 'error' && (first || cur === 'pending' || cur === 'approving')) return failed(first);
+          render(i, first);
         }
         function poll() { call('/status'); }
-        f.addEventListener('submit', (e) => {
-          e.preventDefault();
+        // Android and iOS only check for internet again when the page navigates: one reload makes the sign-in
+        // window notice the access (it then closes itself or shows its own "done" button)
+        function settle(tries = 0) {
+          if (settled) return;
+          settled = true;
+          setTimeout(async () => {
+            try { await fetch('/status'); location.replace('/?ok'); } catch { settled = false; if (tries < 5) settle(tries + 1); }
+          }, 2500);
+        }
+        function submit() {
+          auto = 0;
+          $('au').hidden = true;
+          const name = $('n').value.trim();
+          if (!name) return;
+          $('go').disabled = true;
           call('/request', { method: 'POST', headers: { 'content-type': 'application/json' },
-            body: JSON.stringify({ name: document.getElementById('n').value }) });
+            body: JSON.stringify({ name }) }).finally(() => { $('go').disabled = false; });
+        }
+        function cancelAuto() { auto = 0; $('au').hidden = true; }
+        $('f').addEventListener('submit', (e) => { e.preventDefault(); submit(); });
+        $('ax').addEventListener('click', cancelAuto);
+        $('n').addEventListener('input', cancelAuto);
+        $('rb').addEventListener('click', () => { cur = 'unknown'; view('f'); });
+        document.addEventListener('visibilitychange', () => {
+          if (!document.hidden && (cur === 'pending' || cur === 'approving')) { clearTimeout(timer); poll(); }
         });
-        call('/status', undefined, true);
+        setInterval(() => {
+          if (cur === 'pending' && left > 0) left--;
+          if (retry > 0) retry--;
+          if (auto > 0 && --auto === 0) submit();
+          draw();
+        }, 1000);
+        call('/status?hello=1', undefined, true);
         </script></html>`;
 
         function send(res, code, type, body, extra = {}) {
@@ -164,7 +272,8 @@ configMaps:
           });
           res.end(body);
         }
-        const reply = (res, state, code = 200) => send(res, code, 'application/json', JSON.stringify({ state }));
+        const reply = (res, body, code = 200) => send(res, code, 'application/json', JSON.stringify(body));
+        const fail = (res, code) => reply(res, { state: 'error' }, code);
 
         function readBody(req) {
           return new Promise((resolve, reject) => {
@@ -180,71 +289,75 @@ configMaps:
 
         const clean = (addr) => (addr || '').replace(/^::ffff:/, '');
 
-        // one status lookup per IP at a time; the entry is re-read afterwards, a POST may have changed it meanwhile
-        async function status(ip) {
+        // one status lookup per IP at a time; the entry is re-read afterwards, a POST may have changed it meanwhile.
+        // hello (first page load) also asks n8n whether the device is known; that costs a UniFi lookup, so it is spaced out
+        async function status(ip, hello) {
           const before = requests.get(ip);
-          if (before && (before.posting || Date.now() - before.checked < 3000)) return before.state;
+          if (before && (before.posting || Date.now() - before.checked < 2000)) return before.info;
           let poll = polls.get(ip);
           if (!poll) {
-            if (active >= MAX_N8N_CALLS) return before?.state ?? 'unknown';
+            if (active >= MAX_N8N_CALLS) return before?.info ?? info();
+            const ask = hello && Date.now() - (before?.hello ?? 0) > HELLO_MS;
             // the block seen when the poll started: if it differs afterwards, a POST is newer than this answer
-            poll = { block: before?.blockUntil ?? 0 };
-            poll.answer = n8n('guest-status', { ip }).finally(() => polls.delete(ip));
+            poll = { block: before?.blockUntil ?? 0, hello: ask ? Date.now() : before?.hello ?? 0 };
+            poll.answer = n8n('guest-status', ask ? { ip, hello: true } : { ip }).finally(() => polls.delete(ip));
             polls.set(ip, poll);
           }
-          const state = await poll.answer;
+          const got = await poll.answer;
           const now = requests.get(ip);
-          if (now && (now.posting || now.blockUntil !== poll.block)) return now.state;
-          requests.set(ip, { state, checked: Date.now(), blockUntil: now?.blockUntil ?? 0, posting: false });
-          return state;
+          if (now && (now.posting || now.blockUntil !== poll.block)) return now.info;
+          requests.set(ip, { info: got, checked: Date.now(), blockUntil: now?.blockUntil ?? 0, posting: false, hello: poll.hello });
+          return got;
         }
 
         // the body is read first: between looking up the entry and claiming it there must be no await
         async function request(ip, name) {
           const now = Date.now();
           const known = requests.get(ip);
-          if (known && now < known.blockUntil) return known.state;
-          if (active >= MAX_N8N_CALLS) return 'busy';
-          requests.set(ip, { state: 'pending', checked: now, blockUntil: now + RETRY_MS, posting: true });
-          const done = (state, wait) =>
-            requests.set(ip, { state, checked: Date.now(), blockUntil: Date.now() + wait, posting: false });
+          if (known && now < known.blockUntil) return known.info;
+          if (active >= MAX_N8N_CALLS) return info({ state: 'busy' });
+          const hello = known?.hello ?? 0;
+          requests.set(ip, { info: info({ state: 'pending' }), checked: now, blockUntil: now + RETRY_MS, posting: true, hello });
+          const done = (got, wait) =>
+            requests.set(ip, { info: got, checked: Date.now(), blockUntil: Date.now() + wait, posting: false, hello });
           try {
-            const state = await n8n('guest-request', { ip, name });
+            const got = await n8n('guest-request', { ip, name });
             // a request that never reached Slack must not lock the guest out for ten minutes
-            done(state, state === 'unknown' || state === 'busy' ? COOLDOWN_MS : RETRY_MS);
-            return state;
+            done(got, got.state === 'unknown' || got.state === 'busy' ? COOLDOWN_MS : RETRY_MS);
+            return got;
           } catch (err) {
-            done('unknown', 5000);
+            done(info(), 5000);
             throw err;
           }
         }
 
         async function handle(req, res) {
           const ip = clean(req.socket.remoteAddress);
-          const path = req.url.split('?')[0];
-          if (req.method === 'GET' && path === '/status') return reply(res, await status(ip));
+          const [path, query = ''] = req.url.split('?');
+          if (req.method === 'GET' && path === '/status') return reply(res, await status(ip, query === 'hello=1'));
           if (req.method === 'POST' && path === '/request') {
-            if (!(req.headers['content-type'] || '').startsWith('application/json')) return reply(res, 'error', 415);
-            const name = String(JSON.parse(await readBody(req)).name || '')
-              .replace(/[\p{C}<>&|*_~`]/gu, '').trim().slice(0, 40);
-            if (!name) return reply(res, 'error', 400);
+            if (!(req.headers['content-type'] || '').startsWith('application/json')) return fail(res, 415);
+            const name = plain(JSON.parse(await readBody(req)).name, 40);
+            if (!name) return fail(res, 400);
             return reply(res, await request(ip, name));
           }
           if (req.method === 'GET') {
             const nonce = crypto.randomBytes(16).toString('base64');
             return send(res, 200, 'text/html; charset=utf-8', PAGE(nonce), {
               'content-security-policy':
-                `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'`,
+                `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; ` +
+                `base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+              'referrer-policy': 'no-referrer',
             });
           }
-          return reply(res, 'error', 404);
+          return fail(res, 404);
         }
 
         const tls = () => ({ cert: fs.readFileSync('/tls/tls.crt'), key: fs.readFileSync('/tls/tls.key') });
         const secure = https.createServer(tls(), (req, res) => {
           handle(req, res).catch((err) => {
             console.error(err.message);
-            if (!res.headersSent) reply(res, 'error', 502);
+            if (!res.headersSent) fail(res, 502);
           });
         });
         setInterval(() => secure.setSecureContext(tls()), 12 * 3600 * 1000); // pick up renewals
@@ -253,13 +366,15 @@ configMaps:
             if (!r.posting && Date.now() > r.blockUntil && Date.now() - r.checked > RETRY_MS) requests.delete(ip);
           }
         }, 60000);
-        const plain = http.createServer((req, res) => {
+        // every plain request is a sign-in redirect from UniFi (the OS connectivity checks never get here: UniFi
+        // answers those itself, and after approval they reach the real internet), so it only points at the https page
+        const redirect = http.createServer((req, res) => {
           res.writeHead(302, { location: `https://${PORTAL_HOST}/`, 'cache-control': 'no-store' });
           res.end();
         });
-        for (const s of [secure, plain]) { s.headersTimeout = 10000; s.requestTimeout = 20000; s.maxConnections = 200; }
+        for (const s of [secure, redirect]) { s.headersTimeout = 10000; s.requestTimeout = 20000; s.maxConnections = 200; }
         // one guest must not be able to take every connection slot
-        for (const s of [secure, plain]) {
+        for (const s of [secure, redirect]) {
           s.on('connection', (socket) => {
             const ip = clean(socket.remoteAddress);
             const open = (conns.get(ip) || 0) + 1;
@@ -269,5 +384,5 @@ configMaps:
           });
         }
         secure.listen(443);
-        plain.listen(80);
+        redirect.listen(80);
         process.on('SIGTERM', () => process.exit(0));

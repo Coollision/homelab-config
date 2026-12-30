@@ -11,7 +11,7 @@ config:
   SLACK_APP_TOKEN: <secret:kv/data/workload/smarthome/slack-bridge~app-token>
   SLACK_TEAM_ID: <secret:kv/data/workload/smarthome/slack-bridge~team-id>
   SLACK_CHANNEL_ID: <secret:kv/data/workload/smarthome/slack-bridge~channel-id>
-  # comma-separated Slack member IDs that may approve
+  # comma-separated Slack member IDs that may approve; "ID:Name" also sets the name the guest sees as approver
   SLACK_ALLOWED_USERS: <secret:kv/data/workload/smarthome/slack-bridge~allowed-users>
   N8N_URL: http://n8n-service.smarthome.svc.cluster.local:5678/webhook/guest-action
   # deliberately not the portal's secret: a compromised portal must not be able to approve itself
@@ -63,8 +63,12 @@ configMaps:
       bridge.js: |
         // Slack Socket Mode -> n8n. No dependencies (Node's global fetch and WebSocket).
         const env = process.env;
-        const CHOICES = { guest_12h: '12h', guest_tomorrow: 'tomorrow', guest_7d: '7d', guest_deny: 'deny' };
-        const ALLOWED = env.SLACK_ALLOWED_USERS.split(',').map((s) => s.trim()).filter(Boolean);
+        const CHOICES = { guest_12h: '12h', guest_tomorrow: 'tomorrow', guest_7d: '7d', guest_deny: 'deny', guest_revoke: 'revoke' };
+        // entries are "ID" or "ID:Name"; the name is what the guest sees as approver. Without one the Slack handle from
+        // the click is used, which needs no extra scope (a display name would need users:read)
+        const ALLOWED = new Map(env.SLACK_ALLOWED_USERS.split(',').map((s) => s.trim()).filter(Boolean)
+          .map((s) => [s.split(':')[0].trim(), s.split(':').slice(1).join(':')]));
+        const plain = (v) => String(v ?? '').replace(/[\p{C}<>&|*~`]/gu, '').replace(/[._]+/g, ' ').trim().slice(0, 40);
         // connections are replaced on a timer: a half-open socket gives no event, this bounds how long clicks get lost
         const ROTATE_MS = 10 * 60 * 1000;
         // no hello for this long means connecting is stuck: exit and let Kubernetes restart the pod
@@ -79,14 +83,15 @@ configMaps:
           const action = p.actions?.[0];
           const choice = CHOICES[action?.action_id];
           if (p.type !== 'block_actions' || !choice) return;
-          if (p.team?.id !== env.SLACK_TEAM_ID || p.channel?.id !== env.SLACK_CHANNEL_ID || !ALLOWED.includes(p.user?.id)) {
+          if (p.team?.id !== env.SLACK_TEAM_ID || p.channel?.id !== env.SLACK_CHANNEL_ID || !ALLOWED.has(p.user?.id)) {
             console.warn(`refused click from user ${p.user?.id} in channel ${p.channel?.id}`);
             return;
           }
+          const userName = plain(ALLOWED.get(p.user.id)) || plain(p.user.name || p.user.username);
           const res = await fetch(env.N8N_URL, {
             method: 'POST',
             headers: { 'content-type': 'application/json', 'x-guest-secret': env.SHARED_SECRET },
-            body: JSON.stringify({ choice, requestId: action.value, userId: p.user.id, messageTs: p.message?.ts }),
+            body: JSON.stringify({ choice, requestId: action.value, userId: p.user.id, userName, messageTs: p.message?.ts }),
             signal: AbortSignal.timeout(15000),
           });
           console.log(`${choice} by ${p.user.id}: n8n HTTP ${res.status}`);
