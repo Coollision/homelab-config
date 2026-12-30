@@ -1,0 +1,273 @@
+# Captive portal page for guest Wi-Fi approval. The only thing guests can reach, on its own LB IP, so it holds no
+# credentials beyond the webhook secret and may only talk to n8n. n8n does the UniFi lookup and posts to Slack.
+deployment:
+  image:
+    repository: node
+    tag: 24.11.0-alpine
+  command: ["node", "/app/portal.js"]
+  ports:
+    http: 80
+    https: 443
+config:
+  TZ: Europe/Brussels
+  PORTAL_HOST: <secret:kv/data/workload/smarthome/guest-portal~host>
+  N8N_URL: http://n8n-service.smarthome.svc.cluster.local:5678/webhook
+  SHARED_SECRET: <secret:kv/data/workload/smarthome/guest-portal~shared-secret>
+serviceIp: <secret:kv/data/workload/smarthome/guest-portal~lb-ip>
+# the guest's own source IP is how n8n finds the device in UniFi: the MAC in the redirect URL can be forged
+externalTrafficPolicy: Local
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+  # lets the non-root process listen on 80/443 (the lib maps Service port = container port)
+  sysctls:
+    - name: net.ipv4.ip_unprivileged_port_start
+      value: "0"
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+networkPolicy:
+  enabled: true
+  allowTraefik: false
+  ingress:
+    - from:
+        - ipBlock:
+            cidr: <secret:kv/data/workload/smarthome/guest-portal~guest-cidr>
+      ports:
+        - {protocol: TCP, port: 80}
+        - {protocol: TCP, port: 443}
+  egress:
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: smarthome
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: n8n
+      ports:
+        - {protocol: TCP, port: 5678}
+probes:
+  readiness:
+    tcpSocket:
+      port: 80
+  liveness:
+    tcpSocket:
+      port: 80
+    periodSeconds: 30
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 128Mi
+storage:
+  - mountPath: /app
+    type: configMap
+    configMapName: guest-portal-app
+    nameSuffix: app
+  - mountPath: /tls
+    type: secret
+    # the existing wildcard Secret (same one Traefik uses), so no per-name cert shows up in CT logs. It only
+    # exists in ns default, which is why this app lives there.
+    secretName: wildcard-cert-<secret:kv/data/shared/domains~domain-dash>-key
+    nameSuffix: tls
+    readOnly: true
+configMaps:
+  - name: guest-portal-app
+    data:
+      portal.js: |
+        // Guest portal: :80 only redirects, :443 serves the form, POST /request and GET /status. No dependencies.
+        const fs = require('fs');
+        const http = require('http');
+        const https = require('https');
+        const crypto = require('crypto');
+
+        const { PORTAL_HOST, N8N_URL, SHARED_SECRET } = process.env;
+        const RETRY_MS = 10 * 60 * 1000;
+        const COOLDOWN_MS = 30 * 1000;
+        const MAX_N8N_CALLS = 8;
+        const MAX_CONNS_PER_IP = 8;
+        const STATES = ['pending', 'approved', 'denied', 'expired', 'unknown', 'busy'];
+        const requests = new Map(); // ip -> {state, checked, blockUntil, posting}
+        const polls = new Map(); // ip -> status promise in flight
+        const conns = new Map(); // ip -> open sockets
+        let active = 0;
+
+        async function n8n(path, body) {
+          active++;
+          try {
+            return await call(path, body);
+          } finally {
+            active--;
+          }
+        }
+
+        async function call(path, body) {
+          const res = await fetch(`${N8N_URL}/${path}`, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-guest-secret': SHARED_SECRET },
+            body: JSON.stringify(body),
+            signal: AbortSignal.timeout(10000),
+          });
+          if (!res.ok) throw new Error(`n8n ${path}: HTTP ${res.status}`);
+          const json = await res.json();
+          return STATES.includes(json.state) ? json.state : 'unknown';
+        }
+
+        const PAGE = (nonce) => `<!doctype html><html lang="nl"><meta charset="utf-8">
+        <meta name="viewport" content="width=device-width,initial-scale=1"><title>Gastwifi</title>
+        <style nonce="${nonce}">body{font-family:system-ui,sans-serif;max-width:22rem;margin:3rem auto;padding:0 1rem}
+        input,button{font-size:1.1rem;width:100%;box-sizing:border-box;padding:.7rem;margin:.4rem 0}small{color:#666}</style>
+        <h1>Gastwifi</h1>
+        <form id="f"><label for="n">Wie ben je?</label><input id="n" maxlength="40" required autocomplete="name">
+        <button>Toegang vragen</button><small>Je naam en toestel worden naar de beheerder gestuurd.</small></form>
+        <p id="s" role="status"></p>
+        <script nonce="${nonce}">
+        const f = document.getElementById('f'), s = document.getElementById('s');
+        const TEXT = {
+          pending: 'Aanvraag verstuurd. Je mag dit venster sluiten; zodra je bent toegelaten heb je internet.',
+          approved: 'Je bent verbonden. Veel plezier!',
+          denied: 'De aanvraag is geweigerd.',
+          expired: 'Niemand heeft gereageerd. Probeer het later opnieuw.',
+          busy: 'Er staan te veel aanvragen open. Probeer het later opnieuw.',
+          unknown: 'Je toestel kon niet aangemeld worden. Wacht een halve minuut en probeer opnieuw.',
+          error: 'Er ging iets mis. Probeer het opnieuw.'
+        };
+        let timer;
+        function show(state, quiet) {
+          // on first load 'unknown' only means: nothing asked yet
+          s.textContent = quiet && state === 'unknown' ? '' : TEXT[state] ?? TEXT.error;
+          f.hidden = state === 'pending' || state === 'approved';
+          clearTimeout(timer);
+          if (state === 'pending') timer = setTimeout(poll, 5000);
+        }
+        async function call(url, opts, quiet) {
+          try { show((await (await fetch(url, opts)).json()).state, quiet); } catch { show('error'); }
+        }
+        function poll() { call('/status'); }
+        f.addEventListener('submit', (e) => {
+          e.preventDefault();
+          call('/request', { method: 'POST', headers: { 'content-type': 'application/json' },
+            body: JSON.stringify({ name: document.getElementById('n').value }) });
+        });
+        call('/status', undefined, true);
+        </script></html>`;
+
+        function send(res, code, type, body, extra = {}) {
+          res.writeHead(code, {
+            'content-type': type, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff', ...extra,
+          });
+          res.end(body);
+        }
+        const reply = (res, state, code = 200) => send(res, code, 'application/json', JSON.stringify({ state }));
+
+        function readBody(req) {
+          return new Promise((resolve, reject) => {
+            let data = '';
+            req.on('data', (c) => {
+              data += c;
+              if (data.length > 1000) { reject(new Error('body too large')); req.destroy(); }
+            });
+            req.on('end', () => resolve(data));
+            req.on('error', reject);
+          });
+        }
+
+        const clean = (addr) => (addr || '').replace(/^::ffff:/, '');
+
+        // one status lookup per IP at a time; the entry is re-read afterwards, a POST may have changed it meanwhile
+        async function status(ip) {
+          const before = requests.get(ip);
+          if (before && (before.posting || Date.now() - before.checked < 3000)) return before.state;
+          let poll = polls.get(ip);
+          if (!poll) {
+            if (active >= MAX_N8N_CALLS) return before?.state ?? 'unknown';
+            // the block seen when the poll started: if it differs afterwards, a POST is newer than this answer
+            poll = { block: before?.blockUntil ?? 0 };
+            poll.answer = n8n('guest-status', { ip }).finally(() => polls.delete(ip));
+            polls.set(ip, poll);
+          }
+          const state = await poll.answer;
+          const now = requests.get(ip);
+          if (now && (now.posting || now.blockUntil !== poll.block)) return now.state;
+          requests.set(ip, { state, checked: Date.now(), blockUntil: now?.blockUntil ?? 0, posting: false });
+          return state;
+        }
+
+        // the body is read first: between looking up the entry and claiming it there must be no await
+        async function request(ip, name) {
+          const now = Date.now();
+          const known = requests.get(ip);
+          if (known && now < known.blockUntil) return known.state;
+          if (active >= MAX_N8N_CALLS) return 'busy';
+          requests.set(ip, { state: 'pending', checked: now, blockUntil: now + RETRY_MS, posting: true });
+          const done = (state, wait) =>
+            requests.set(ip, { state, checked: Date.now(), blockUntil: Date.now() + wait, posting: false });
+          try {
+            const state = await n8n('guest-request', { ip, name });
+            // a request that never reached Slack must not lock the guest out for ten minutes
+            done(state, state === 'unknown' || state === 'busy' ? COOLDOWN_MS : RETRY_MS);
+            return state;
+          } catch (err) {
+            done('unknown', 5000);
+            throw err;
+          }
+        }
+
+        async function handle(req, res) {
+          const ip = clean(req.socket.remoteAddress);
+          const path = req.url.split('?')[0];
+          if (req.method === 'GET' && path === '/status') return reply(res, await status(ip));
+          if (req.method === 'POST' && path === '/request') {
+            if (!(req.headers['content-type'] || '').startsWith('application/json')) return reply(res, 'error', 415);
+            const name = String(JSON.parse(await readBody(req)).name || '')
+              .replace(/[\p{C}<>&|*_~`]/gu, '').trim().slice(0, 40);
+            if (!name) return reply(res, 'error', 400);
+            return reply(res, await request(ip, name));
+          }
+          if (req.method === 'GET') {
+            const nonce = crypto.randomBytes(16).toString('base64');
+            return send(res, 200, 'text/html; charset=utf-8', PAGE(nonce), {
+              'content-security-policy':
+                `default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'`,
+            });
+          }
+          return reply(res, 'error', 404);
+        }
+
+        const tls = () => ({ cert: fs.readFileSync('/tls/tls.crt'), key: fs.readFileSync('/tls/tls.key') });
+        const secure = https.createServer(tls(), (req, res) => {
+          handle(req, res).catch((err) => {
+            console.error(err.message);
+            if (!res.headersSent) reply(res, 'error', 502);
+          });
+        });
+        setInterval(() => secure.setSecureContext(tls()), 12 * 3600 * 1000); // pick up renewals
+        setInterval(() => {
+          for (const [ip, r] of requests) {
+            if (!r.posting && Date.now() > r.blockUntil && Date.now() - r.checked > RETRY_MS) requests.delete(ip);
+          }
+        }, 60000);
+        const plain = http.createServer((req, res) => {
+          res.writeHead(302, { location: `https://${PORTAL_HOST}/`, 'cache-control': 'no-store' });
+          res.end();
+        });
+        for (const s of [secure, plain]) { s.headersTimeout = 10000; s.requestTimeout = 20000; s.maxConnections = 200; }
+        // one guest must not be able to take every connection slot
+        for (const s of [secure, plain]) {
+          s.on('connection', (socket) => {
+            const ip = clean(socket.remoteAddress);
+            const open = (conns.get(ip) || 0) + 1;
+            conns.set(ip, open);
+            socket.once('close', () => (conns.get(ip) > 1 ? conns.set(ip, conns.get(ip) - 1) : conns.delete(ip)));
+            if (open > MAX_CONNS_PER_IP) socket.destroy();
+          });
+        }
+        secure.listen(443);
+        plain.listen(80);
+        process.on('SIGTERM', () => process.exit(0));

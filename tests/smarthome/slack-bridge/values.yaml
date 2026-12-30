@@ -1,0 +1,154 @@
+# Slack Socket Mode bridge for guest Wi-Fi approval: opens an outbound WebSocket to Slack and hands button clicks
+# to n8n, so nothing has to be reachable from the internet. No ports, no ingress.
+deployment:
+  image:
+    repository: node
+    tag: 24.11.0-alpine
+  command: ["node", "/app/bridge.js"]
+disableService: true
+config:
+  TZ: Europe/Brussels
+  SLACK_APP_TOKEN: <secret:kv/data/workload/smarthome/slack-bridge~app-token>
+  SLACK_TEAM_ID: <secret:kv/data/workload/smarthome/slack-bridge~team-id>
+  SLACK_CHANNEL_ID: <secret:kv/data/workload/smarthome/slack-bridge~channel-id>
+  # comma-separated Slack member IDs that may approve
+  SLACK_ALLOWED_USERS: <secret:kv/data/workload/smarthome/slack-bridge~allowed-users>
+  N8N_URL: http://n8n-service.smarthome.svc.cluster.local:5678/webhook/guest-action
+  # deliberately not the portal's secret: a compromised portal must not be able to approve itself
+  SHARED_SECRET: <secret:kv/data/workload/smarthome/slack-bridge~shared-secret>
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: ["ALL"]
+networkPolicy:
+  enabled: true
+  allowTraefik: false
+  egress:
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16]
+      ports:
+        - {protocol: TCP, port: 443}
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: smarthome
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: n8n
+      ports:
+        - {protocol: TCP, port: 5678}
+resources:
+  requests:
+    cpu: 10m
+    memory: 48Mi
+  limits:
+    memory: 128Mi
+storage:
+  - mountPath: /app
+    type: configMap
+    configMapName: slack-bridge-app
+    nameSuffix: app
+configMaps:
+  - name: slack-bridge-app
+    data:
+      bridge.js: |
+        // Slack Socket Mode -> n8n. No dependencies (Node's global fetch and WebSocket).
+        const env = process.env;
+        const CHOICES = { guest_12h: '12h', guest_tomorrow: 'tomorrow', guest_7d: '7d', guest_deny: 'deny' };
+        const ALLOWED = env.SLACK_ALLOWED_USERS.split(',').map((s) => s.trim()).filter(Boolean);
+        // connections are replaced on a timer: a half-open socket gives no event, this bounds how long clicks get lost
+        const ROTATE_MS = 10 * 60 * 1000;
+        // no hello for this long means connecting is stuck: exit and let Kubernetes restart the pod
+        const STUCK_MS = 25 * 60 * 1000;
+        let lastHello = Date.now();
+        const seen = new Set();
+        let current = null;
+        let connecting = false;
+        let delay = 1000;
+
+        async function forward(p) {
+          const action = p.actions?.[0];
+          const choice = CHOICES[action?.action_id];
+          if (p.type !== 'block_actions' || !choice) return;
+          if (p.team?.id !== env.SLACK_TEAM_ID || p.channel?.id !== env.SLACK_CHANNEL_ID || !ALLOWED.includes(p.user?.id)) {
+            console.warn(`refused click from user ${p.user?.id} in channel ${p.channel?.id}`);
+            return;
+          }
+          const res = await fetch(env.N8N_URL, {
+            method: 'POST',
+            headers: { 'content-type': 'application/json', 'x-guest-secret': env.SHARED_SECRET },
+            body: JSON.stringify({ choice, requestId: action.value, userId: p.user.id, messageTs: p.message?.ts }),
+            signal: AbortSignal.timeout(15000),
+          });
+          console.log(`${choice} by ${p.user.id}: n8n HTTP ${res.status}`);
+        }
+
+        async function connect() {
+          if (connecting) return;
+          connecting = true;
+          try {
+            const res = await fetch('https://slack.com/api/apps.connections.open', {
+              method: 'POST',
+              headers: { authorization: `Bearer ${env.SLACK_APP_TOKEN}` },
+              signal: AbortSignal.timeout(15000),
+            });
+            const body = await res.json();
+            if (!body.ok) throw new Error(`apps.connections.open: ${body.error}`);
+            const ws = new WebSocket(body.url);
+            const giveUp = setTimeout(() => ws.close(), 20000);
+            ws.onmessage = (event) => {
+              const msg = JSON.parse(event.data);
+              if (msg.type === 'hello') {
+                clearTimeout(giveUp);
+                lastHello = Date.now();
+                const old = current;
+                current = ws;
+                connecting = false;
+                delay = 1000;
+                if (old) setTimeout(() => old.close(), 5000);
+                console.log('connected');
+                return;
+              }
+              if (msg.type === 'disconnect') return void connect();
+              if (!msg.envelope_id) return;
+              ws.send(JSON.stringify({ envelope_id: msg.envelope_id })); // ack first, Slack wants it within 3 s
+              if (seen.has(msg.envelope_id)) return;
+              seen.add(msg.envelope_id);
+              if (seen.size > 500) seen.delete(seen.values().next().value);
+              if (msg.type === 'interactive') forward(msg.payload).catch((err) => console.error(err.message));
+            };
+            ws.onclose = () => {
+              clearTimeout(giveUp);
+              if (ws === current) { current = null; retry(); }
+              else if (connecting) { connecting = false; retry(); }
+            };
+          } catch (err) {
+            console.error(err.message);
+            connecting = false;
+            retry();
+          }
+        }
+
+        function retry() {
+          setTimeout(connect, delay);
+          delay = Math.min(delay * 2, 60000);
+        }
+
+        setInterval(connect, ROTATE_MS);
+        setInterval(() => {
+          if (Date.now() - lastHello > STUCK_MS) {
+            console.error('no Slack hello for too long, exiting');
+            process.exit(1);
+          }
+        }, 60000);
+        process.on('SIGTERM', () => process.exit(0));
+        connect();
