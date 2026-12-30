@@ -26,6 +26,23 @@ Nothing is exposed to the internet: the bridge uses Slack Socket Mode. Guests ca
   never approved automatically.
 - Only listed Slack members can press the buttons.
 
+## How a request flows
+
+1. UniFi redirects a new guest to the portal (`:80` only redirects to `:443`).
+2. The portal sends the guest's **source address** and name to n8n. n8n looks the device up in UniFi; a MAC from the
+   redirect URL is never trusted.
+3. n8n claims the request in Postgres (schema `gastwifi`): one open request per device, at most five at once.
+4. Slack gets the message. The bridge checks team, channel and user of every click and forwards it to n8n.
+5. n8n shows "being let in by ..." for a few seconds, then authorizes the device. Phones often drop the wifi for a
+   moment at that point and close the sign-in window.
+6. A minute job expires open requests after 15 minutes and marks ended access in Slack.
+
+The `portal`, `status` and `action` webhooks require a header secret; the bridge has its own, so a compromised
+portal cannot approve itself. Both containers run non-root on a read-only `scratch` image without a service account
+token, behind a NetworkPolicy.
+
+An overview page is in the wiki on `master` (`wiki/04-apps/guest-wifi.md`).
+
 ## Layout
 
 | Path | What |
