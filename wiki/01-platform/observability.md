@@ -199,7 +199,10 @@ and is used by both Alertmanager and Grafana provisioning.
   `snapshot-concurrent-limiter` warnings (nightly ~2 min at 03:30 UTC, engines of scaled-to-zero volumes
   have no address) and OpenThread protocol lines `error:OK|Duplicated|NoAck` (`thread-border-router` logs
   `error:OK` on every successful mDNS/SRP registration and the others on normal radio retries; seen 2026-12-17:
-  1968 matching lines/15 min vs 101 the day before, none of them real errors).
+  1968 matching lines/15 min vs 101 the day before, none of them real errors). It also ignores GitHub runner
+  `INFO`/`VERB` lines (CI job logs mention "error" all over; seen 2026-12-30). The volume-surge query ignores
+  Loki's own query logging (`caller=metrics|engine|table_manager|roundtrip.go`): one long-range query is
+  logged hundreds of times.
 - `CPUThrottlingHigh` is disabled (`defaultRules.disabled`): info-level and constantly firing for
   scale-to-zero apps; it never required action.
 

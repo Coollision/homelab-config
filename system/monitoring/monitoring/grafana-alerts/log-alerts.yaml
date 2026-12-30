@@ -141,6 +141,8 @@ groups:
         annotations:
           summary: 'Mosquitto denied an MQTT publish'
           description: '{{ $values.B }} publish(es) were denied by the ACLs in the last 10 minutes. The baseline is zero: a legitimate client is missing a grant in clients.conf (an entity goes silent), or an authenticated client tries a topic outside its role. Find the topic and client id in the Mosquitto dashboard (security log lines); denied subscribes are never logged by the broker.'
+      # Ignored: GitHub runner INFO/VERB job logs (config names with "error", oom_score_adj traces). Over 22-30 Dec
+      # they peaked at 859 matching lines/15 min (6 times over threshold), without them 179 (never).
       - uid: log-error-surge
         title: Log error surge
         condition: E
@@ -151,7 +153,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` !~ `error:(OK|Duplicated|NoAck)` [15m]))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` !~ `error:(OK|Duplicated|NoAck)` !~ `\[(WORKER|RUNNER) [0-9-]+ [0-9:]+Z (INFO|VERB) ` [15m]))'
               queryType: instant
               refId: A
           - refId: B
@@ -160,7 +162,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` !~ `error:(OK|Duplicated|NoAck)` [15m] offset 1d))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} |~ `(?i)(error|panic|fatal|exception)` !~ `"error_severity":"(LOG|INFO|NOTICE)"` !~ `component=snapshot-concurrent-limiter` !~ `error:(OK|Duplicated|NoAck)` !~ `\[(WORKER|RUNNER) [0-9-]+ [0-9:]+Z (INFO|VERB) ` [15m] offset 1d))'
               queryType: instant
               refId: B
           - refId: C
@@ -201,6 +203,8 @@ groups:
         annotations:
           summary: '{{ $labels.namespace }}/{{ $labels.app }} is logging far more errors than usual'
           description: '{{ $labels.namespace }}/{{ $labels.app }} logged {{ $values.C }} error/panic/fatal lines in 15 minutes — over 400 and at least 5x the same window yesterday ({{ $values.D }}). Something probably broke; check the pod logs.'
+      # Ignored: Loki's own query logging. One 14d query is split into hundreds of subqueries, each logged:
+      # 2026-12-30 13:15 UTC, 90k lines/20 min of which 757 remain with the filter.
       - uid: log-volume-surge
         title: Log volume surge
         condition: E
@@ -211,7 +215,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} [15m]))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} !~ `caller=(metrics|engine|table_manager|roundtrip)\.go` [15m]))'
               queryType: instant
               refId: A
           - refId: B
@@ -220,7 +224,7 @@ groups:
             model:
               datasource: {type: loki, uid: P8E80F9AEF21F6940}
               editorMode: code
-              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} [15m] offset 1d))'
+              expr: 'sum by (namespace, app) (count_over_time({namespace=~".+"} !~ `caller=(metrics|engine|table_manager|roundtrip)\.go` [15m] offset 1d))'
               queryType: instant
               refId: B
           - refId: C

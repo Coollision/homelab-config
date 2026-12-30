@@ -85,7 +85,9 @@ config:
   OT_THREAD_IF: wpan0
   # Force OTBR to use Avahi backend so Border Agent is advertised via mDNS.
   OTBR_MDNS: avahi
-  OT_LOG_LEVEL: "7"
+  # 5 = notice. At 7 (debug) this pod wrote 1.47M lines/day, all radio traffic (70 warnings or worse).
+  # Raise to 7 only while debugging Thread, then set it back.
+  OT_LOG_LEVEL: "5"
   # Bind REST API to all interfaces so HA can reach it over the cluster network
   OT_REST_LISTEN_ADDR: 0.0.0.0
   OT_REST_LISTEN_PORT: "8081"
