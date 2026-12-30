@@ -82,6 +82,7 @@ Everything else — `workload/apps/`, `workload/databases/`, `workload/secrets/`
 | [Misc apps](04-apps/misc-apps.md) | BabyBuddy, CloudBeaver, Vaultwarden, WordPress, the wedding geocache site |
 | [Homepage](04-apps/homepage.md) | Landing-page dashboard, auto-discovered from IngressRoute annotations |
 | [AWS proxies](04-apps/aws-proxies.md) | aws-tunnels — SSM-based tunnels into AWS |
+| [Guest Wi-Fi approval](04-apps/guest-wifi.md) | Slack-approved guest network; code in the orphan branch `guest-wifi` |
 
 ### 05 · Operations
 

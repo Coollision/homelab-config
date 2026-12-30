@@ -43,6 +43,7 @@ nav:
       - 04-apps/aws-proxies.md
       - 04-apps/misc-apps.md
       - 04-apps/homepage.md
+      - 04-apps/guest-wifi.md
   - Operations:
       - 05-operations/known-issues.md
       - 05-operations/kubectl-cheatsheet.md
