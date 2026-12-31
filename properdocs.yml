@@ -43,6 +43,7 @@ nav:
       - 04-apps/aws-proxies.md
       - 04-apps/misc-apps.md
       - 04-apps/homepage.md
+      - 04-apps/guest-wifi.md
   - Operations:
       - 05-operations/known-issues.md
       - 05-operations/kubectl-cheatsheet.md
@@ -64,6 +65,7 @@ nav:
       - 06-todo/unifi-os6-recheck.md
       - 06-todo/windmill-pilot.md
       - 06-todo/claude-agent-gateway.md
+      - 06-todo/claude-sessions-hardening.md
       - 06-todo/claude-ssh-identity.md
       - 06-todo/claude-browser-login.md
       - 06-todo/internal-https-ssh-keys.md

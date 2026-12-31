@@ -82,6 +82,7 @@ Everything else — `workload/apps/`, `workload/databases/`, `workload/secrets/`
 | [Misc apps](04-apps/misc-apps.md) | BabyBuddy, CloudBeaver, Vaultwarden, WordPress, the wedding geocache site |
 | [Homepage](04-apps/homepage.md) | Landing-page dashboard, auto-discovered from IngressRoute annotations |
 | [AWS proxies](04-apps/aws-proxies.md) | aws-tunnels — SSM-based tunnels into AWS |
+| [Guest Wi-Fi approval](04-apps/guest-wifi.md) | Slack-approved guest network; code in the orphan branch `guest-wifi` |
 
 ### 05 · Operations
 
@@ -110,6 +111,7 @@ Planned work that is not built yet. Pages move to their normal section once done
 | [UniFi OS 6 re-check](06-todo/unifi-os6-recheck.md) | After the console update: does UniFi's mDNS proxy still re-publish? Is `mcast_to_unicast` still needed / does the watchdog still run? |
 | [Windmill pilot](06-todo/windmill-pilot.md) | Possible n8n replacement (Go/Python): free-tier findings, RAM + isolation checks, pilot plan |
 | [Claude agent gateway](06-todo/claude-agent-gateway.md) | Claude on the cluster: a Remote Control pod for phone sessions (v1 testing, `tests` branch) plus a small always-on gateway (HA chat with tool-call passthrough experiment, transcript clean-up); operator in v2, Slack editing parked |
+| [Claude cluster sessions, hardening](06-todo/claude-sessions-hardening.md) | Decisions of the 2026-12-31 review in three phases: Vault policy and audit, sizing, keys on demand, scratch namespace and database, SSH certificates; plus later investigations |
 | [Claude browser login](06-todo/claude-browser-login.md) | Log in to websites with Vaultwarden credentials on request: waiting for phone approval in Bitwarden Agent Access |
 | [Internal HTTPS and SSH keys](06-todo/internal-https-ssh-keys.md) | HTTPS for the last HTTP-only UIs (Vault, monitoring, Traefik, Tautulli); personal SSH keys in Vaultwarden, still distributed by Ansible |
 | [Remote site packet loss](06-todo/remote-nas-night-load.md) | Nightly Hyper Backup probably fills the site link, so the remote NAS looks unreachable; update the PC inventory after the Pi worker pod limit change; volumes backed up twice |
