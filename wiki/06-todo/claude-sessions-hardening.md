@@ -17,8 +17,9 @@
 - **Branch.** Merge `master` into `tests` first (a merge, never a force-push), work on `tests`, push with a plain
   `git push`. Changes to `master` (image, scripts, skills, wiki, `applications/`) are separate commits there.
 - **Deploy.** The ArgoCD app `claude-self-hosted` has auto-sync off. After a push the **owner** syncs
-  (`argocd app sync claude-self-hosted`), or gives an explicit OK for it. Running sessions keep their old settings
-  until their pod is replaced.
+  (`argocd app sync claude-self-hosted`), or gives an explicit OK for it. **A sync reaches running sessions:** the
+  mounted ConfigMaps (the scripts and the managed settings) update inside running pods after about a minute; only the
+  Job spec, the runner flags and the `subPath` SSH config wait for a new pod. Sync when no session is mid-work.
 - **Check before pushing.** `kustomize build tests/claude/claude-self-hosted` must render; run `yamllint` on the
   changed files; extract each changed script from the ConfigMap and run `shellcheck` on it. The `<secret:...>`
   placeholders stay literal locally, so a server-side dry run of the NetworkPolicies fails on purpose.
@@ -79,11 +80,16 @@ work. All tasks are independent unless stated.
     before Claude starts: pull the bundle, `git apply --3way` the patch, unpack the untracked files. On a conflict,
     leave everything in `/tmp/rescue/<session id>` and say so. Either way add a line to the generated `CLAUDE.md`
     ("work from before the resume was restored" or "could not be applied, see ...").
+  - **No stale restore:** today a release with nothing unsaved writes nothing, so an older entry would be restored
+    again at the next resume. In that case `post-session` must overwrite an existing entry with an empty marker (a new
+    KV version, so the old content stays recoverable), and the wrapper skips an empty entry. Leave the entry alone
+    when the restore itself failed.
   - Keep `rescue-restore.sh` for manual use.
+  - Known limit: an evicted or killed pod never runs the hook, so work since the last release is lost.
   - Laptop: add `scripts/claude-context-sync.sh --rescue-list` (names and ages only). Removing old entries is a Vault
     delete: ask the owner each time.
   - Done when: a test session edits a tracked file, adds an untracked one, is released, and the resumed session has
-    both without being told.
+    both without being told; after the work is committed and pushed, the next resume restores nothing.
 - [ ] **1.3 Vault policy** *(main + owner; live Vault)*. Apply only after 1.1 and 1.2 are synced, or saving breaks.
 
   ```sh
