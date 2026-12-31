@@ -16,13 +16,23 @@ mem="${CLAUDE_MEMORY_DIR:-$cfg/projects/$slug/memory}"
 
 # --inbox: show what cloud sessions wrote (kv/claude-session/memory-inbox/<session>) compared with the local, reviewed
 # memory. Nothing is changed: copy over what you accept, then run this script without arguments to publish it.
-# "legacy" is the single shared entry used before 2026-12-31.
+# "legacy" is the single shared entry used before 2026-12-31. Once the weekly run has written a tidied entry ("_tidy"),
+# only that and the entries saved after it are shown; --inbox --all shows everything.
 if [ "${1:-}" = --inbox ]; then
   out="$(mktemp -d "${TMPDIR:-/tmp}/claude-inbox.XXXXXX")"
   keys="$(vault kv list -format=json -mount=kv claude-session/memory-inbox 2>/dev/null | jq -r '.[] | select(test("^[A-Za-z0-9_-]+$"))' || true)"
+  since=""
+  if [ "${2:-}" != --all ] && tidy="$(vault kv get -format=json -mount=kv claude-session/memory-inbox/_tidy 2>/dev/null)"; then
+    # as_of is written by a session: never trust it beyond the moment the entry was written.
+    since="$(jq -r '.data.metadata.created_time[0:19] as $c | (.data.data.as_of // "") | if . > $c then $c else . end' <<<"$tidy")"
+  fi
   for k in legacy $keys; do
     path="claude-session/memory-inbox/$k"; [ "$k" != legacy ] || path=claude-session/memory-inbox
-    b64="$(vault kv get -mount=kv -field=tgz_b64 "$path" 2>/dev/null)" || continue
+    entry="$(vault kv get -format=json -mount=kv "$path" 2>/dev/null)" || continue
+    if [ -n "$since" ] && [ "$k" != _tidy ] && [[ "$(jq -r '.data.metadata.created_time[0:19]' <<<"$entry")" < "$since" ]]; then
+      continue
+    fi
+    b64="$(jq -r '.data.data.tgz_b64 // empty' <<<"$entry")"; [ -n "$b64" ] || continue
     mkdir -p "$out/$k"
     printf '%s' "$b64" | base64 -d | tar -xzf - -C "$out/$k" || { echo "=== $k: does not unpack, skipped" >&2; continue; }
     # Only regular files: an entry is written by a session, so a link in it must not be followed.

@@ -25,7 +25,7 @@ auto-sync off.
 | Permissions | Managed settings from a ConfigMap; removals in Home Assistant and `kubectl delete` of namespaces, PVs, PVCs and Longhorn volumes ask on the phone. Prefix rules like these are guard rails, not a security boundary |
 | Deadline | Update the runners before 2027-02-16 (auto mode server checks) |
 | Image | `ghcr.io/coollision/claude-session` for the session and orchestrator pods, built from `images/claude-session/` on `master` (on changes and weekly), published only after a smoke test. Renovate automerges minor and patch bumps of its tool versions. Pods use `latest` with `imagePullPolicy: Always` |
-| Memory inbox | `scripts/claude-context-sync.sh --inbox` diffs what cloud sessions wrote (`kv/claude-session/memory-inbox`) against the local reviewed memory, changing nothing |
+| Memory inbox | `scripts/claude-context-sync.sh --inbox` diffs what cloud sessions wrote (`kv/claude-session/memory-inbox`) against the local reviewed memory, changing nothing. Once a tidied `_tidy` entry exists, it shows only that and newer entries; `--inbox --all` shows everything |
 
 Open for the PoC:
 
