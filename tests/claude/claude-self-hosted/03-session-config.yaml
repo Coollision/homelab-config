@@ -232,7 +232,7 @@ data:
       case "$ws" in "$WORKSPACE_ROOT"/*) ;; *) ws="" ;; esac
       [ -n "$ws" ] && [ -d "$ws/.git" ] || { [ "$(basename "$PWD")" = "$name" ] && ws="$PWD"; }
       [ -n "$ws" ] && cd "$ws" 2>/dev/null || failed "no clone of $name here"
-      [ -z "$(g status --porcelain)" ] || failed "the clone of $name already has changes"
+      [ -z "$(g status --porcelain --untracked-files=no)" ] || failed "the clone of $name already has changes"
       head="$(cat "$r/head" 2>/dev/null)"; branch="$(cat "$r/branch" 2>/dev/null)"
       if [ -n "$head" ]; then
         [ "$(g rev-parse --is-shallow-repository)" != true ] || g fetch -q --unshallow origin >/dev/null 2>&1
