@@ -30,7 +30,9 @@ auto-sync off.
 Open for the PoC:
 
 - [x] **Leftovers of the first `claude-remote` experiment** in namespace `claude`: removed 2026-12-22.
-- [ ] **Security review follow-ups** and the decision to keep it, then promote with `/promote-test-app`.
+- [ ] **Security review follow-ups:** decided 2026-12-31 and laid out in phases in
+      [Claude cluster sessions, hardening](claude-sessions-hardening.md). Then decide to keep it and promote with
+      `/promote-test-app`.
 
 ## Goal and terms {#goal}
 
