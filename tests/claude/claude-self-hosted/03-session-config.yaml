@@ -345,7 +345,7 @@ data:
       has 'authorization|x-vault-token|api[-_]?key|token|[[:space:]]-u[[:space:]]'; then
       deny "curl -v prints the request headers with the key. Use -sS -w '%{http_code}'."
     fi
-    if has "with-secret[^;&|]*--[[:space:]]((.*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|.*((echo|printf)[^|]*\\\$[^|]*$|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
+    if has "with-secret[^;&|]*--[[:space:]](([^;&|]*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|[^;&|]*((echo|printf)[^|;&]*\\\$[^|;&]*($|[;&])|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
       deny "this prints the key that with-secret hands to the command."
     fi
     if has '(^|[;&|[:space:]])(cat|head|tail|less|more|grep|rg|sed|awk|base64|xxd|od|strings|cp)[[:space:]][^|;&]*(\.secret-cache|session-mcp\.json|\.identifier-patterns|\.ssh/id_|\.scratch-db/|/proc/[^[:space:]]*/environ|ha-config/secrets\.yaml)'; then
@@ -500,14 +500,14 @@ data:
       n8n_token="$(jq -r '.N8N_MCP_TOKEN // empty' <<<"$envs" 2>/dev/null || true)"
       n8n_url="$(jq -r '.N8N_MCP_URL // empty' <<<"$envs" 2>/dev/null || true)"
       unset envs
+      mkdir -p "$HOME/bin" && ln -sf /scripts/with-secret "$HOME/bin/with-secret"
+      export PATH="$HOME/bin:$PATH"
       # GitHub: a GH_TOKEN in kv/claude-session/env gives full gh + git push (git config itself is denied to the agent,
       # so identity and credential helper are injected here through the environment).
       if grep -qx GH_TOKEN <<<"$keys"; then
         # gh gets the token per call, through a shim that comes first in PATH.
-        mkdir -p "$HOME/bin"
         printf '#!/bin/sh\nexec /scripts/with-secret GH_TOKEN -- /usr/local/bin/gh "$@"\n' > "$HOME/bin/gh"
         chmod 755 "$HOME/bin/gh"
-        export PATH="$HOME/bin:$PATH"
         export GIT_CONFIG_COUNT=4 \
           GIT_CONFIG_KEY_0=credential.https://github.com.helper \
           GIT_CONFIG_VALUE_0='!/scripts/with-secret GH_TOKEN -- /usr/local/bin/gh auth git-credential' \
