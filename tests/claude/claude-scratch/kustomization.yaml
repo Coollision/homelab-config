@@ -1,0 +1,9 @@
+# Scratch space for Claude sessions: throwaway pods and a shared Postgres for tests, with limits and a daily clean-up.
+# Rendered by argocd-lovely-plugin (kustomize); lovely resolves the <secret:...> placeholders from Vault.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+  - namespace.yaml
+  - networkpolicy.yaml
+  - database.yaml
+  - cleanup.yaml

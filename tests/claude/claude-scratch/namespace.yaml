@@ -1,0 +1,26 @@
+# Everything the app itself puts here carries claude-scratch/keep, so the daily clean-up leaves it alone.
+apiVersion: v1
+kind: Namespace
+metadata: {name: claude-scratch}
+---
+apiVersion: v1
+kind: ResourceQuota
+metadata: {name: scratch, namespace: claude-scratch}
+spec:
+  hard:
+    requests.cpu: "2"
+    requests.memory: 4Gi
+    limits.memory: 6Gi
+    pods: "15"
+    persistentvolumeclaims: "5"
+    requests.storage: 10Gi
+---
+# Defaults for pods that ask for nothing, so that the quota does not refuse them.
+apiVersion: v1
+kind: LimitRange
+metadata: {name: scratch, namespace: claude-scratch}
+spec:
+  limits:
+    - type: Container
+      defaultRequest: {cpu: 50m, memory: 64Mi}
+      default: {cpu: 500m, memory: 256Mi}

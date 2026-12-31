@@ -1,0 +1,25 @@
+# Shared Postgres for tests: one database per test (scripts in .claude/skills/scratch on master). No backups, all of it
+# is disposable. Asleep when unused: scripts set the annotation cnpg.io/hibernation, which is deliberately not in git
+# so that a sync never puts a database that is in use to sleep. Never use the arr-stack or smarthome clusters for tests.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: scratch-db
+  namespace: claude-scratch
+  labels: {claude-scratch/keep: "true"}
+spec:
+  instances: 1
+  storage: {storageClass: local-path, size: 2Gi}
+  resources:
+    requests: {cpu: 50m, memory: 128Mi}
+    limits: {memory: 512Mi}
+  priorityClassName: claude-session
+  affinity:
+    nodeAffinity:
+      requiredDuringSchedulingIgnoredDuringExecution:
+        nodeSelectorTerms:
+          - matchExpressions: [{key: type, operator: In, values: [mini]}]
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions: [{key: node-role.kubernetes.io/control-plane, operator: DoesNotExist}]

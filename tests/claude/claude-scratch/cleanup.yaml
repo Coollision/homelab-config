@@ -1,0 +1,128 @@
+# Daily: removes what sessions left in claude-scratch for more than a day, drops old test databases and puts the
+# database to sleep when nobody is connected. Its log is the list of clean-ups that were forgotten.
+# Keep something longer with the label claude-scratch/keep: "true".
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: scratch-cleanup, namespace: claude-scratch}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata: {name: scratch-cleanup, namespace: claude-scratch}
+rules:
+  - apiGroups: ["", apps, batch]
+    resources: [pods, services, configmaps, secrets, deployments, statefulsets, daemonsets, jobs, cronjobs]
+    verbs: [get, list, delete]
+  - apiGroups: [""]
+    resources: [persistentvolumeclaims]
+    verbs: [get, list]
+  - apiGroups: [""]
+    resources: [pods/exec]
+    verbs: [create]
+  - apiGroups: [postgresql.cnpg.io]
+    resources: [clusters]
+    verbs: [get, patch]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata: {name: scratch-cleanup, namespace: claude-scratch}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: Role, name: scratch-cleanup}
+subjects: [{kind: ServiceAccount, name: scratch-cleanup, namespace: claude-scratch}]
+---
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: scratch-cleanup
+  namespace: claude-scratch
+  labels: {claude-scratch/keep: "true"}
+data:
+  cleanup.sh: |
+    #!/usr/bin/env bash
+    set -uo pipefail
+    NS=claude-scratch
+    k() { kubectl -n "$NS" "$@"; }
+    failed=0
+    cutoff="$(date -u -d '24 hours ago' +%Y-%m-%dT%H:%M:%SZ)"
+    day="$(date -u -d '1 day ago' +%Y%m%d)"
+
+    # Only what nothing else owns: deleting a Job or Deployment takes its pods along.
+    for kind in cronjobs deployments statefulsets daemonsets jobs pods services configmaps secrets; do
+      json="$(k get "$kind" -o json)" || { echo "FAILED to list $kind" >&2; failed=1; continue; }
+      for name in $(jq -r --arg c "$cutoff" '.items[]
+          | select((.metadata.ownerReferences // []) == [])
+          | select(.metadata.creationTimestamp < $c)
+          | select((.metadata.labels // {})["claude-scratch/keep"] != "true")
+          | select([(.metadata.labels // {}) | keys[] | select(startswith("cnpg.io/"))] == [])
+          | select(.metadata.name != "kube-root-ca.crt" and .metadata.name != "cnpg-default-monitoring")
+          | .metadata.name' <<<"$json"); do
+        owner="$(jq -r --arg n "$name" '.items[] | select(.metadata.name == $n)
+          | (.metadata.labels // {})["claude-scratch/session"] // "unlabelled"' <<<"$json")"
+        echo "left behind: $kind/$name (session $owner)"
+        k delete "$kind" "$name" --wait=false >/dev/null || failed=1
+      done
+    done
+    k get pvc -o json | jq -r '.items[] | select((.metadata.ownerReferences // []) == [])
+      | "left behind, NOT removed: pvc/\(.metadata.name)"' || failed=1
+
+    # Test databases: wake the server, drop the old ones, put it back to sleep.
+    k get cluster scratch-db >/dev/null || exit 1
+    k annotate cluster scratch-db cnpg.io/hibernation=off --overwrite >/dev/null || exit 1
+    pod=""
+    for _ in $(seq 60); do
+      pod="$(k get pods -l cnpg.io/cluster=scratch-db,cnpg.io/instanceRole=primary -o name)"
+      [ -n "$pod" ] && k wait --for=condition=Ready "$pod" --timeout=5s >/dev/null 2>&1 && break
+      pod=""; sleep 5
+    done
+    [ -n "$pod" ] || { echo "FAILED: scratch-db did not start" >&2; exit 1; }
+    psql() { k exec "$pod" -c postgres -- psql -XAtq -v ON_ERROR_STOP=1 -c "$1"; }
+    dbs="$(psql "select datname from pg_database where datname like 'scratch\_%'")" || exit 1
+    for db in $dbs; do
+      made="${db#scratch_}"; made="${made%%_*}"
+      if [[ "$made" =~ ^[0-9]{8}$ ]] && [ "$made" -lt "$day" ]; then
+        echo "left behind: database $db"
+        psql "drop database \"$db\" with (force)" && psql "drop role if exists \"$db\"" || failed=1
+      else
+        echo "kept: database $db"
+      fi
+    done
+    busy="$(psql "select count(*) from pg_stat_activity where datname like 'scratch\_%' and backend_type = 'client backend'")"
+    if [ "$busy" = 0 ]; then
+      k annotate cluster scratch-db cnpg.io/hibernation=on --overwrite >/dev/null || failed=1
+    else
+      echo "database left awake: $busy connection(s)"
+    fi
+    exit "$failed"
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: scratch-cleanup
+  namespace: claude-scratch
+  labels: {claude-scratch/keep: "true"}
+spec:
+  schedule: "17 4 * * *"
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 900
+      template:
+        metadata:
+          labels: {app: scratch-cleanup}
+        spec:
+          serviceAccountName: scratch-cleanup
+          priorityClassName: claude-session
+          restartPolicy: Never
+          securityContext: {runAsNonRoot: true, runAsUser: 1000, seccompProfile: {type: RuntimeDefault}}
+          containers:
+            - name: cleanup
+              image: ghcr.io/coollision/claude-session:latest
+              command: [bash, /scripts/cleanup.sh]
+              env: [{name: HOME, value: /tmp}]
+              securityContext: {allowPrivilegeEscalation: false, capabilities: {drop: [ALL]}}
+              resources:
+                requests: {cpu: 20m, memory: 64Mi}
+                limits: {memory: 256Mi}
+              volumeMounts: [{name: scripts, mountPath: /scripts}]
+          volumes: [{name: scripts, configMap: {name: scratch-cleanup}}]

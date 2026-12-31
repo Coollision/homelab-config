@@ -42,6 +42,9 @@ them piled up on the small VM and it went NotReady). Each requests 150m CPU (idl
 and is limited to 2 cores and 2Gi (memory peaks: half under 0.4Gi, nine in ten under 1.6Gi). An idle pod is released after 90 minutes. The ResourceQuota
 (8Gi requested, 24Gi limit) is only a backstop above that.
 
+Experiments run in `tests/claude/claude-scratch` (namespace `claude-scratch`): own quota, no route to other namespaces,
+a Postgres that sleeps when unused, and a daily clean-up whose log lists what was left behind.
+
 ## Rescue mode
 
 Sessions cannot start when the Home Assistant volume cannot be mounted. To start them without it:

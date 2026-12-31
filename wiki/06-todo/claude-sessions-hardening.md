@@ -227,6 +227,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     database, each with limits, a deadline and the labels above; and how to list leftovers.
   - Done when: a session starts a debug pod and a database there, cannot reach another namespace from it, and both are
     gone the next day without anyone cleaning up.
+  - Progress: the manifests (`tests/claude/claude-scratch/`), the session egress rule and the pointer in the generated
+    `CLAUDE.md` are written. The daily job also removes left-behind Deployments, StatefulSets, DaemonSets, CronJobs and
+    Secrets (PVCs are only listed). Still to confirm: the skill on `master`, the sync and the test above.
 - [ ] **2.4 Weekly scheduled sessions** *(main + owner; they are scheduled tasks on the account, not manifests)*.
   No weekly node check was found among the scheduled tasks, so create one weekly task for both (owner OK: it is a
   change on the account). Keep the prompts on this page once written.

@@ -588,7 +588,8 @@ data:
       echo
       echo "## Cluster resources"
       echo "The cluster is small. Look at kubectl top nodes before heavy work, and use subagents rather than asking for more"
-      echo "sessions. Give throwaway pods requests and limits, and delete what you created before you report done."
+      echo "sessions. Experiments (debug pods, test databases, heavy builds) go in namespace claude-scratch: see the scratch"
+      echo "skill. Delete what you created before you report done."
       echo
       echo "## Finishing a session"
       echo "When the task is done and nothing further is asked, close it out without waiting to be told: (1) commit and push any"
