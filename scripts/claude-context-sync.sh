@@ -14,13 +14,35 @@ slug="$(printf '%s' "$root" | sed 's#[/_.]#-#g')"
 mem="${CLAUDE_MEMORY_DIR:-$cfg/projects/$slug/memory}"
 [ -d "$mem" ] || { echo "memory dir not found: $mem (set CLAUDE_MEMORY_DIR)" >&2; exit 1; }
 
-# --inbox: show what cloud sessions wrote (kv/claude-session/memory-inbox) compared with the local, reviewed memory.
-# Nothing is changed: copy over what you accept, then run this script without arguments to publish it.
+# --inbox: show what cloud sessions wrote (kv/claude-session/memory-inbox/<session>) compared with the local, reviewed
+# memory. Nothing is changed: copy over what you accept, then run this script without arguments to publish it.
+# "legacy" is the single shared entry used before 2026-12-31.
 if [ "${1:-}" = --inbox ]; then
   out="$(mktemp -d "${TMPDIR:-/tmp}/claude-inbox.XXXXXX")"
-  vault kv get -mount=kv -field=tgz_b64 claude-session/memory-inbox | base64 -d | tar -xzf - -C "$out"
-  diff -ru "$mem" "$out" || true
+  keys="$(vault kv list -format=json -mount=kv claude-session/memory-inbox 2>/dev/null | jq -r '.[] | select(test("^[A-Za-z0-9_-]+$"))' || true)"
+  for k in legacy $keys; do
+    path="claude-session/memory-inbox/$k"; [ "$k" != legacy ] || path=claude-session/memory-inbox
+    b64="$(vault kv get -mount=kv -field=tgz_b64 "$path" 2>/dev/null)" || continue
+    mkdir -p "$out/$k"
+    printf '%s' "$b64" | base64 -d | tar -xzf - -C "$out/$k" || { echo "=== $k: does not unpack, skipped" >&2; continue; }
+    # Only regular files: an entry is written by a session, so a link in it must not be followed.
+    (cd "$out/$k" && find . -type f ! -name '._*') | while IFS= read -r f; do
+      cmp -s "$mem/$f" "$out/$k/$f" && continue
+      echo "=== $k: ${f#./}"
+      if [ -f "$mem/$f" ]; then diff -u "$mem/$f" "$out/$k/$f" || true; else cat "$out/$k/$f"; fi
+    done
+  done
   echo "inbox unpacked in $out (local memory: $mem)"
+  exit 0
+fi
+
+# --rescue-list: saved work of released session pods (names, age and size only; nothing is changed).
+if [ "${1:-}" = --rescue-list ]; then
+  for k in $(vault kv list -format=json -mount=kv claude-session/rescue 2>/dev/null | jq -r '.[]' || true); do
+    vault kv get -format=json -mount=kv "claude-session/rescue/$k" |
+      jq -r --arg k "$k" '"\($k)  \(.data.metadata.created_time[0:16])  " +
+        (if (.data.data.tgz_b64 // "") == "" then "empty" else "\(.data.data.tgz_b64 | length) bytes" end)'
+  done
   exit 0
 fi
 

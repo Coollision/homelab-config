@@ -3,9 +3,13 @@
 # trimmed error so Claude fixes it immediately.
 #  1. values.yaml / Chart.yaml / templates / lib edits -> scripts/validate-charts.sh for that chart
 #  2. markdown edits outside .claude/ -> block private identifiers (public repo)
+# Also copied into the cluster sessions (tests branch, ConfigMap claude-session-scripts): keep both the same.
 f=$(jq -r '.tool_input.file_path // empty' 2>/dev/null)
 [ -z "$f" ] && exit 0
-root=$(git rev-parse --show-toplevel 2>/dev/null) || exit 0
+root=$(git -C "$(dirname "$f")" rev-parse --show-toplevel 2>/dev/null) || exit 0
+# This repo only: the hook runs a script from the working tree, which must never happen for some other clone.
+git -C "$root" remote get-url origin 2>/dev/null | grep -qE 'Coollision/homelab-config(\.git)?/?$' || exit 0
+[ -x "$root/scripts/validate-charts.sh" ] || exit 0
 rel="${f#"$root"/}"
 
 case "$rel" in
@@ -28,7 +32,7 @@ case "$rel" in
     ;;
   *.md)
     case "$rel" in .claude/*|CLAUDE.md) exit 0 ;; esac   # internal agent docs may use real names
-    extra=$(cat "$root/.claude/private-patterns.txt" "${XDG_CACHE_HOME:-$HOME/.cache}/homelab-identifier-scan/patterns" 2>/dev/null | grep -v '^#' | grep -v '^$' | paste -sd'|' -)   # local, gitignored: one ERE per line (names, domains, emails)
+    extra=$(cat "$root/.claude/private-patterns.txt" "${IDENTIFIER_PATTERNS_FILE:-${XDG_CACHE_HOME:-$HOME/.cache}/homelab-identifier-scan/patterns}" 2>/dev/null | grep -v '^#' | grep -v '^$' | paste -sd'|' -)   # local, gitignored: one ERE per line (names, domains, emails)
     hits=$(sed -E 's/10\.4[23]\.[0-9.]*(\/[0-9]+)?//g; s/[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+\/[0-9]+//g' "$root/$rel" | grep -nEi '\b((192\.168|172\.(1[6-9]|2[0-9]|3[01]))(\.[0-9]{1,3}){2}|10(\.[0-9]{1,3}){3})\b|\bfd[0-9a-f]{2}:[0-9a-f:]{6,}|\b2a02:[0-9a-f:]+|\b[a-z0-9-]+\.pi[0-9]?\b'"${extra:+|$extra}" | head -5)   # k3s default 10.42/43 and any x.x.x.x/NN network range are not host identifiers
     if [ -n "$hits" ]; then
       echo "Public repo: $rel contains private identifiers. Replace with placeholders (<internal-domain>, <node-name>, <vlan-ip>):" >&2
