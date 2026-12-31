@@ -2,7 +2,7 @@
 
 [← Back to Home](../Home.md) · Related: [Claude agent gateway and remote sessions](claude-agent-gateway.md#self-hosted) · [Claude SSH identity](claude-ssh-identity.md) · [Internal HTTPS and SSH keys](internal-https-ssh-keys.md) · [Secrets and Vault](../01-platform/secrets-vault.md)
 
-> **Status (2026-12-31): phase 1 is live. Phase 2: 2.1 and 2.5 built; 2.2, 2.3 and 2.4 open.** Outcome of the review of the self-hosted session setup
+> **Status (2026-12-31): phase 1 is live. Phase 2: 2.1 and 2.5 built; 2.2 written, not yet verified; 2.3 and 2.4 open.** Outcome of the review of the self-hosted session setup
 > (`tests/claude/claude-self-hosted/` on the `tests` branch). Every item below was decided by the owner on that date.
 > The phases are written so that one agent can pick up one task without the review conversation.
 
@@ -201,6 +201,10 @@ pod requests 150m; the Vault read shows up in the audit log.
     skills on the Home Assistant volume.
   - Done when: `env` in a session shows no token or key, a push works, the HA tools work, and the reads are visible
     in the audit log (1.4).
+  - As written: the helper is `/scripts/with-secret NAME -- command`, which passes a key to that one command and never
+    prints it. `runner-start.sh` no longer loads `GH_TOKEN` itself: the clone uses the same credential helper. The guard
+    hook also refuses, in cluster sessions, the usual commands that would print a secret (a guard rail, not a boundary).
+    Still to confirm: the sync and the test above.
 - [x] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
   others: `tests/claude/claude-scratch/` on the `tests` branch (the namespace comes from the second path segment, so
   give the objects their own `namespace: claude-scratch` like the sibling app does).

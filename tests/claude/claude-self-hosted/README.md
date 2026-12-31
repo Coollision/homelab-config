@@ -58,8 +58,11 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 - Sessions are cluster-admin, can `kubectl exec`, restart pods and run `argocd --core`. The goal is fixing problems from
   the road. The boundary is the account gate and the network policy, not RBAC or Vault.
 - Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
-  after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`, `N8N_MCP_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
+  after loading: `env` (key names only, see below), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
   `identifier-patterns`.
+- No API key is in a session's environment. `with-secret NAME -- command` fetches one key of `claude-session/env` for one
+  command (15 minute cache, `0600`); `git`, `gh` and `ha-mcp` use it by themselves. The n8n token sits in the MCP config
+  file. Hooks refuse the usual commands that would print a secret; that stops accidents, not intent.
 - Sessions can read every secret under `kv/`. They write only their own notes, rescue and state paths, and can create but
   never change a secret under `workload/` and `system/` (policy in setup step 4). Vault logs every access to stdout.
 - Managed hooks block force-push, `--no-verify`, skipping the identifier scan and Vault deletes, and validate chart edits

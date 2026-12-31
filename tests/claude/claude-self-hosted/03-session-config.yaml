@@ -41,7 +41,7 @@ data:
           "mcp__playwright-intern__browser_drop", "mcp__playwright-intern__browser_evaluate",
           "mcp__playwright-intern__browser_set_storage_state", "mcp__playwright-intern__browser_webmcp_list",
           "mcp__playwright-intern__browser_webmcp_call",
-          "Bash(git config:*)", "Bash(git push --force:*)", "Bash(git push -f:*)"
+          "Bash(git config:*)", "Read(//tmp/home/.secret-cache/**)", "Read(//tmp/home/.ssh/id_ed25519)", "Bash(git push --force:*)", "Bash(git push -f:*)"
         ]
       }
     }
@@ -54,26 +54,10 @@ data:
     #!/bin/bash
     set -eu
     mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
-    # The runner clones the session's repos BEFORE session-wrapper.sh loads GH_TOKEN, so private repos failed to
-    # clone. Load the same token here, for git only. If anything fails, start as before (public repos still work).
-    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
-    jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null || true)"
-    vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" \
-          -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" </dev/null 2>/dev/null | jq -r '.auth.client_token // empty' || true)"
-    if [ -n "$vt" ]; then
-      tok="$(curl -fsS --max-time 8 -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/env" </dev/null 2>/dev/null | jq -r '.data.data.GH_TOKEN // empty' || true)"
-      curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" </dev/null >/dev/null 2>&1 || true
-      if [ -n "$tok" ]; then
-        export GH_TOKEN="$tok" GIT_CONFIG_COUNT=1 \
-          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/usr/local/bin/gh auth git-credential'
-      else
-        echo "runner-start: no GH_TOKEN in Vault; private repos will not clone" >&2
-      fi
-      unset tok
-    else
-      echo "runner-start: Vault login failed; private repos will not clone" >&2
-    fi
-    unset jwt vt
+    # The runner clones the session's repos before session-wrapper.sh runs: git fetches the GitHub token through
+    # with-secret only when it asks for it, so the runner itself never holds it.
+    export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=credential.https://github.com.helper \
+      GIT_CONFIG_VALUE_0='!/scripts/with-secret GH_TOKEN -- /usr/local/bin/gh auth git-credential'
     exec claude self-hosted-runner \
       --environment-secret-file /etc/claude/work-order/environment-secret \
       --base-dir /workspace --capacity 1 --health-host 127.0.0.1 --trust-workspace false \
@@ -336,11 +320,39 @@ data:
       echo "Blocked: Vault deletes/undeletes need explicit user approval (read wiki secrets page + scripts/vault-audit.sh first)." >&2
       exit 2
     fi
-    # Cluster sessions only: on the laptop the owner may ask for this.
-    if [ -n "${CLAUDE_CODE_REMOTE:-}" ] && echo "$cmd" | grep -qE '(^|[;&|[:space:]])SKIP_IDENTIFIER_SCAN='; then
-      echo "Blocked: the repo is public; fix the commit instead of skipping the identifier scan." >&2
-      exit 2
+    # Cluster sessions only: on the laptop the owner may ask for these.
+    [ -n "${CLAUDE_CODE_REMOTE:-}" ] || exit 0
+    has() { grep -qiE -- "$1" <<<"$cmd"; }
+    deny() { echo "Blocked: $1" >&2; exit 2; }
+    keys_only='jq[[:space:]].*keys'
+
+    has '(^|[;&|[:space:]])SKIP_IDENTIFIER_SCAN=' && deny "the repo is public; fix the commit instead of skipping the identifier scan."
+
+    # The rest stops accidents that would put a secret value in the transcript. It is not a barrier against intent.
+    if has 'kubectl[^|;&]*[[:space:]](get|edit)[[:space:]]([^|;&]*[[:space:],])?secrets?([[:space:]/,]|$)' &&
+      { has '(-o|--output)[=[:space:]]*(yaml|json|jsonpath|go-template|custom-columns)' || has 'kubectl[^|;&]*[[:space:]]edit[[:space:]]'; } &&
+      ! has "$keys_only"; then
+      deny "this prints secret values. Use 'kubectl describe secret <name>', '-o name', or '-o json | jq \".data|keys\"'."
     fi
+    if has '(^|[;&|[:space:]])vault[[:space:]]+(kv[[:space:]]+get|read)[[:space:]]' &&
+      ! has "$keys_only|\|[[:space:]]*vault[[:space:]]+kv[[:space:]]+(put|patch)|kubectl[^|]*create[[:space:]]+secret"; then
+      deny "this prints secret values. Show names only (-format=json | jq '.data.data|keys'), or pipe straight into the command that needs it."
+    fi
+    if has 'curl' && has '/v1/kv/data/' && ! has "$keys_only|-X[[:space:]]*(POST|PUT)|[[:space:]](-d|--data[a-z-]*)[[:space:]=]"; then
+      deny "this prints secret values. Pipe into jq '.data.data|keys', or run the command that needs a key through with-secret."
+    fi
+    if has 'curl[^|;&]*[[:space:]](-[a-z]*v[a-z]*|--verbose|--trace[a-z-]*)([[:space:]]|$)' &&
+      has 'authorization|x-vault-token|api[-_]?key|token|[[:space:]]-u[[:space:]]'; then
+      deny "curl -v prints the request headers with the key. Use -sS -w '%{http_code}'."
+    fi
+    if has "with-secret[^;&|]*--[[:space:]]((.*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|.*((echo|printf)[^|]*\\\$[^|]*$|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
+      deny "this prints the key that with-secret hands to the command."
+    fi
+    if has '(^|[;&|[:space:]])(cat|head|tail|less|more|grep|rg|sed|awk|base64|xxd|od|strings|cp)[[:space:]][^|;&]*(\.secret-cache|session-mcp\.json|\.identifier-patterns|\.ssh/id_|\.scratch-db/|/proc/[^[:space:]]*/environ|ha-config/secrets\.yaml)'; then
+      deny "that file holds secrets and would be printed. Use it without reading it out (with-secret, source, --from-env-file)."
+    fi
+    has 'gh[[:space:]]+auth[[:space:]]+(token|status[^|;&]*(--show-token|[[:space:]]-t([[:space:]]|$)))|credential[[:space:]]+fill' &&
+      deny "this prints the GitHub token."
     exit 0
   post-edit-validate.sh: |
     #!/usr/bin/env bash
@@ -404,12 +416,59 @@ data:
       [ -n "$(ls -A "$d")" ] || { echo "entry $1 is empty: nothing was left unsaved"; exit 0; }
       echo "unpacked into $d: per repo uncommitted.patch (git apply), untracked.tar, unpushed.bundle (git pull <bundle> HEAD)"
     fi
+  with-secret: |
+    #!/usr/bin/env bash
+    # Run one command with keys from kv/claude-session/env, so that no key sits in the session's environment.
+    #   with-secret [VAR=]NAME... -- command [args]    VAR renames the variable the command gets
+    #   with-secret --list                             key names only
+    # There is deliberately no way to print a value. A value is cached for 15 minutes in a 0600 file.
+    set +x
+    set -euo pipefail
+    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    SA_TOKEN_FILE="${SA_TOKEN_FILE:-/var/run/secrets/kubernetes.io/serviceaccount/token}"
+    cache="${SECRET_CACHE_DIR:-$HOME/.secret-cache}"
+    re='^[A-Z][A-Z0-9_]*$'
+    die() { echo "with-secret: $*" >&2; exit 1; }
+    data=""
+    fetch() {
+      [ -z "$data" ] || return 0
+      local jwt vt
+      jwt="$(cat "$SA_TOKEN_FILE")"
+      vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" | jq -r '.auth.client_token // empty')" || true
+      [ -n "$vt" ] || die "Vault login failed"
+      data="$(curl -fsS --max-time 10 -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/env" | jq -c '.data.data // empty')" || true
+      curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" >/dev/null 2>&1 || true
+      [ -n "$data" ] || die "could not read the keys from Vault"
+    }
+
+    if [ "${1:-}" = --list ]; then
+      fetch; jq -r --arg re "$re" 'keys[] | select(test($re))' <<<"$data"; exit 0
+    fi
+    specs=()
+    while [ $# -gt 0 ] && [ "$1" != -- ]; do specs+=("$1"); shift; done
+    { [ "${1:-}" = -- ] && [ $# -gt 1 ] && [ ${#specs[@]} -gt 0 ]; } || die "usage: with-secret [VAR=]NAME... -- command"
+    shift
+    for spec in "${specs[@]}"; do
+      var="${spec%%=*}"; name="${spec#*=}"
+      [[ "$var" =~ $re && "$name" =~ $re ]] || die "not a key name: $spec"
+      f="$cache/$name"
+      if [ -z "$(find "$f" -mmin -15 2>/dev/null)" ]; then
+        fetch
+        value="$(jq -r --arg n "$name" '.[$n] // empty' <<<"$data")"
+        [ -n "$value" ] || die "no key named $name (with-secret --list)"
+        mkdir -p "$cache"; chmod 700 "$cache"
+        (umask 077; printf %s "$value" > "$f.$$"); mv -f "$f.$$" "$f"
+      fi
+      export "$var=$(cat "$f")"
+    done
+    unset data value
+    exec "$@"
   session-wrapper.sh: |
     #!/bin/bash
     # Runs once per session in place of the claude binary (cwd = the session's repo clone). Keeps stdin and fd 3
     # untouched and ends in exec. With this pod's ServiceAccount it logs in to Vault (Kubernetes auth, 15 min token,
     # read-only path, revoked right after use, never exported) and sets up the session like the laptop:
-    # API keys and tokens as env vars, the Claude SSH key, the private ansible inventory, memory and local-only skills.
+    # the key names (values come per command through with-secret), the Claude SSH key, the private ansible inventory, memory and local-only skills.
     set -u
     export VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
     MCP_FILE=/tmp/session-mcp.json
@@ -434,13 +493,24 @@ data:
     vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" \
           -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" </dev/null 2>/dev/null | jq -r '.auth.client_token // empty')"
     if [ -n "$vt" ]; then
+      # Only the key names are loaded; with-secret fetches a value for the one command that needs it. n8n is an HTTP
+      # MCP server, so its token goes into the MCP config file (kept out of the environment).
       envs="$(vget env)"
-      [ -n "$envs" ] && eval "$(jq -r 'to_entries[] | @sh "export \(.key)=\(.value)"' <<<"$envs")"
+      keys="$(jq -r 'keys[] | select(test("^[A-Z][A-Z0-9_]*$"))' <<<"$envs" 2>/dev/null || true)"
+      n8n_token="$(jq -r '.N8N_MCP_TOKEN // empty' <<<"$envs" 2>/dev/null || true)"
+      n8n_url="$(jq -r '.N8N_MCP_URL // empty' <<<"$envs" 2>/dev/null || true)"
+      unset envs
       # GitHub: a GH_TOKEN in kv/claude-session/env gives full gh + git push (git config itself is denied to the agent,
       # so identity and credential helper are injected here through the environment).
-      if [ -n "${GH_TOKEN:-}" ]; then
+      if grep -qx GH_TOKEN <<<"$keys"; then
+        # gh gets the token per call, through a shim that comes first in PATH.
+        mkdir -p "$HOME/bin"
+        printf '#!/bin/sh\nexec /scripts/with-secret GH_TOKEN -- /usr/local/bin/gh "$@"\n' > "$HOME/bin/gh"
+        chmod 755 "$HOME/bin/gh"
+        export PATH="$HOME/bin:$PATH"
         export GIT_CONFIG_COUNT=4 \
-          GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/usr/local/bin/gh auth git-credential' \
+          GIT_CONFIG_KEY_0=credential.https://github.com.helper \
+          GIT_CONFIG_VALUE_0='!/scripts/with-secret GH_TOKEN -- /usr/local/bin/gh auth git-credential' \
           GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1='Claude (cluster session)' \
           GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2='claude-session@invalid' \
           GIT_CONFIG_KEY_3=core.hooksPath GIT_CONFIG_VALUE_3=.githooks
@@ -498,7 +568,8 @@ data:
     else
       echo "session-wrapper: Vault login failed; starting without secrets, memory and skills" >&2
     fi
-    unset vt jwt envs key
+    unset vt jwt key
+    unset GH_TOKEN HA_TOKEN N8N_MCP_TOKEN
     # Work saved when an earlier pod of this session was released. Claude sees cse_<id>, the hooks session_<id>.
     # Output goes to stderr only: stdout is the protocol stream.
     sid="${CLAUDE_CODE_REMOTE_SESSION_ID:-${CLAUDE_RUNNER_SESSION_ID:-}}"
@@ -578,6 +649,12 @@ data:
       echo "master only when the task or a skill calls for it. Before reporting done, check git status and say what is unpushed."
       echo "The repo is public: a push publishes. If the identifier scan blocks a push, fix the commit; do not skip the scan."
       echo
+      echo "## Keys"
+      echo "No API key is in your environment. Run a command with one: /scripts/with-secret NAME -- command, for example"
+      echo "with-secret UNIFI_API_KEY -- sh -c 'curl -sS -H \"X-API-KEY: \$UNIFI_API_KEY\" https://...'. git, gh and the"
+      echo "Home Assistant tools already work. Never print a value; hooks refuse the usual ways of doing that."
+      echo "Available: $(tr '\n' ' ' <<<"${keys:-}")"
+      echo
       echo "## Vault"
       echo "Existing secrets are read-only here: you can add a new secret under workload/ or system/, but not change one or"
       echo "add a key to it. Ask the operator for that."
@@ -630,18 +707,19 @@ data:
         echo "## Home Assistant"
         echo "The Home Assistant config volume (read-write, the live one HA runs from) is mounted at /ha-config with its own CLAUDE.md and"
         echo ".claude/skills (waar-is, automation-docs, automation-naming, automation-grill). For any Home Assistant"
-        echo "question read /ha-config/CLAUDE.md first and use those skills. Live state: the home-assistant MCP or \$HA_URL with \$HA_TOKEN."
+        echo "question read /ha-config/CLAUDE.md first and use those skills. Live state: the home-assistant MCP, or \$HA_URL through with-secret HA_TOKEN."
         echo "Edits to /ha-config change the running Home Assistant config: validate before you reload or restart."
         extra+=(--add-dir /ha-config)
         export CLAUDE_CODE_ADDITIONAL_DIRECTORIES_CLAUDE_MD=1
       fi
     } > "$cfg/CLAUDE.md"
     umask 077
-    jq -n --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
-      --arg nu "${N8N_MCP_URL:-http://n8n-service.smarthome.svc.cluster.local:5678/mcp-server/http}" --arg nt "${N8N_MCP_TOKEN:-}" \
+    hat=""; grep -qx HA_TOKEN <<<"${keys:-}" && hat=1
+    jq -n --arg hau "${HA_URL:-}" --arg hat "$hat" \
+      --arg nu "${n8n_url:-http://n8n-service.smarthome.svc.cluster.local:5678/mcp-server/http}" --arg nt "${n8n_token:-}" \
       '{mcpServers:(
          {}
-         + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/usr/local/bin/ha-mcp",args:[],env:{HOMEASSISTANT_URL:$hau,HOMEASSISTANT_TOKEN:$hat}}} else {} end)
+         + (if $hat!="" and $hau!="" then {"home-assistant":{type:"stdio",command:"/scripts/with-secret",args:["HOMEASSISTANT_TOKEN=HA_TOKEN","--","/usr/local/bin/ha-mcp"],env:{HOMEASSISTANT_URL:$hau}}} else {} end)
          + (if $nt!="" then {"n8n":{type:"http",url:$nu,headers:{Authorization:("Bearer "+$nt)}}} else {} end)
          + {"playwright":{type:"http",url:"http://playwright-mcp.claude.svc.cluster.local:8931/mcp"},
             "playwright-intern":{type:"http",url:"http://playwright-mcp-intern.claude.svc.cluster.local:8931/mcp"}}
