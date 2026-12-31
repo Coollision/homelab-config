@@ -106,3 +106,14 @@ Vault's auto-unseal design went through three iterations in a single day
 refactored again to fetch keys on-demand instead of holding them resident → then a
 same-day fix for the pretty-printed-JSON parsing gotcha. The end state (described above)
 was a deliberate choice to avoid any resident credential, not the first design tried.
+
+## Audit log and cluster session access {#audit-log}
+
+A `file` audit device writes to stdout (enabled by hand on 2026-12-31, not in git). Values are hashed; paths,
+operations, times and callers are readable. In Loki: `{namespace="secrets", pod="vault-0"} |= "\"type\":\"response\""`.
+Keep stdout as the target: Vault refuses requests when its only audit device cannot write. Remove it with
+`vault audit disable file`.
+
+Cluster Claude sessions (policy `claude-session`) read everything under `kv/`, write only
+`claude-session/{memory-inbox,rescue,state}/*`, and may create but never change a secret under `workload/` and `system/`.
+Adding a key to an existing secret therefore has to be done from the laptop.

@@ -2,7 +2,7 @@
 
 [← Back to Home](../Home.md) · Related: [Claude agent gateway and remote sessions](claude-agent-gateway.md#self-hosted) · [Claude SSH identity](claude-ssh-identity.md) · [Internal HTTPS and SSH keys](internal-https-ssh-keys.md) · [Secrets and Vault](../01-platform/secrets-vault.md)
 
-> **Status (2026-12-31): phase 1 is live except 1.3 and 1.4 (the live Vault steps).** Outcome of the review of the self-hosted session setup
+> **Status (2026-12-31): phase 1 is live. Phase 2: 2.1 and 2.5 built; 2.2, 2.3 and 2.4 open.** Outcome of the review of the self-hosted session setup
 > (`tests/claude/claude-self-hosted/` on the `tests` branch). Every item below was decided by the owner on that date.
 > The phases are written so that one agent can pick up one task without the review conversation.
 
@@ -90,7 +90,7 @@ work. All tasks are independent unless stated.
     delete: ask the owner each time.
   - Done when: a test session edits a tracked file, adds an untracked one, is released, and the resumed session has
     both without being told; after the work is committed and pushed, the next resume restores nothing.
-- [ ] **1.3 Vault policy** *(main + owner; live Vault)*. Apply only after 1.1 and 1.2 are synced, or saving breaks.
+- [x] **1.3 Vault policy** *(main + owner; live Vault)*. Apply only after 1.1 and 1.2 are synced, or saving breaks.
 
   ```sh
   vault policy write claude-session - <<'EOF'
@@ -111,7 +111,7 @@ work. All tasks are independent unless stated.
     [the PoC table](claude-agent-gateway.md#self-hosted).
   - Done when: from a session, a write to `kv/claude-session/env` is refused, a write to a new path under `workload/`
     works once and is refused the second time, and `memory-save.sh` still works.
-- [ ] **1.4 Vault audit device** *(main + owner; live Vault)*.
+- [x] **1.4 Vault audit device** *(main + owner; live Vault)*.
   - `vault audit enable file file_path=stdout`. Use stdout only: Vault refuses requests when its only audit device
     cannot write, and a file on a full disk would do that.
   - Values are hashed in the log; paths, operations, time and source address are plain.
@@ -167,7 +167,7 @@ pod requests 150m; the Vault read shows up in the audit log.
 
 ## Phase 2: new pieces {#phase-2}
 
-- [ ] **2.1 Hooks in managed settings** *(Sonnet)*. Session clones never get `.claude/settings.json` (gitignored), and
+- [x] **2.1 Hooks in managed settings** *(Sonnet)*. Session clones never get `.claude/settings.json` (gitignored), and
   after 1.6 repo hooks are ignored anyway.
   - Copy `.claude/hooks/guard-bash.sh` and `.claude/hooks/post-edit-validate.sh` into the ConfigMap
     `claude-session-scripts` (read-only at `/scripts`). `.claude/hooks/` on `master` stays the source: note in both
@@ -178,6 +178,8 @@ pod requests 150m; the Vault read shows up in the audit log.
   - The validation hook already exits early outside a git repo; make it exit 0 when the repo has no
     `scripts/validate-charts.sh`, so it only acts in this repo. Its identifier check reads the pattern cache of the
     laptop; point it at `$IDENTIFIER_PATTERNS_FILE` when that is set.
+  - As built: the validation hook only acts in a clone of this repo (it runs a script from the working tree), and the
+    `SKIP_IDENTIFIER_SCAN` block applies to cluster sessions only.
   - Done when: a force-push and a `--no-verify` are blocked in a session, a broken `values.yaml` edit is reported at
     once, and a session on another repo is not slowed down.
 - [ ] **2.2 Keys on demand** *(main for the design, Sonnet for the scripts)*. Nothing secret in the session
@@ -194,6 +196,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     (`runner-start.sh` needs it for the clone and exports it into the runner). List the available key **names** in
     the generated `CLAUDE.md`, with "fetch with `secret.sh <NAME>`, never print the value".
   - Accept only key names that match `^[A-Z][A-Z0-9_]*$`.
+  - Checked 2026-12-31: no local skill, agent or memory note names any key. Consumers are the session scripts only
+    (`GH_TOKEN`, `HA_TOKEN`, `N8N_MCP_TOKEN`) and the generated line "`$HA_URL` with `$HA_TOKEN`". Still to check: the
+    skills on the Home Assistant volume.
   - Done when: `env` in a session shows no token or key, a push works, the HA tools work, and the reads are visible
     in the audit log (1.4).
 - [ ] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
@@ -206,6 +211,10 @@ pod requests 150m; the Vault read shows up in the audit log.
     policy in `04-networkpolicy.yaml`.
   - Everything a session creates there carries `priorityClassName: claude-session` and the label
     `claude-scratch/session: <session id>`.
+  - CloudNativePG needs more than that: allow ingress from the operator in `databases` (TCP 8000 and 5432) and
+    egress from the database pod to the Kubernetes API.
+  - Put `scratch-db` on a mini PC with node affinity (`type=mini`), preferably not the control-plane node:
+    `local-path` then keeps it there.
   - A daily CronJob with a ServiceAccount limited to this namespace deletes pods, Jobs, Services and ConfigMaps older
     than 24 hours, except objects labelled `claude-scratch/keep: "true"`, and logs what it removed.
   - **Scratch database:** a CloudNativePG `Cluster` `scratch-db` (one instance, small `local-path` volume, 512Mi
@@ -219,7 +228,8 @@ pod requests 150m; the Vault read shows up in the audit log.
   - Done when: a session starts a debug pod and a database there, cannot reach another namespace from it, and both are
     gone the next day without anyone cleaning up.
 - [ ] **2.4 Weekly scheduled sessions** *(main + owner; they are scheduled tasks on the account, not manifests)*.
-  Add both to the weekly node check that already runs; keep the prompts on this page once written.
+  No weekly node check was found among the scheduled tasks, so create one weekly task for both (owner OK: it is a
+  change on the account). Keep the prompts on this page once written.
   - *Memory tidy-up:* merge the entries under `memory-inbox/`, drop duplicates and notes that are already in the
     reviewed set, check facts against the live cluster where possible, flag reviewed notes that look stale. Write
     the result to `memory-inbox/_tidy` (sessions cannot delete; the wrapper loads `_tidy` plus entries newer than
@@ -227,9 +237,10 @@ pod requests 150m; the Vault read shows up in the audit log.
     (`scripts/claude-context-sync.sh --inbox`, then publish); the session never writes `kv/claude-session/memory`.
   - *Health report:* leftovers in `claude-scratch`, scratch databases, rescue entries and their age, unreviewed notes
     waiting, age of the session image, days until the runner update deadline (2027-02-16).
-- [ ] **2.5 Branch clean-up at session end** *(Sonnet)*. In the "Finishing a session" part of the generated
+- [x] **2.5 Branch clean-up at session end** *(Sonnet)*. In the "Finishing a session" part of the generated
   `CLAUDE.md`: delete remote `claude/*` branches that are fully merged into `master`
-  (`git branch -r --merged origin/master`), never others, and name them in the closing summary.
+  (`git branch -r --merged origin/master`), never others, never one with an open PR, and name them in the closing
+  summary. Squash-merged branches are not detected and stay.
 
 ## Phase 3: wider impact {#phase-3}
 
