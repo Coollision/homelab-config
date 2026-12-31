@@ -306,6 +306,25 @@ Each item is written to be picked up on its own.
 - **First step:** one mini PC only, with a swap file, and a test session left idle for a few hours; compare memory
   and the time to the first answer.
 - **Done when:** a recommendation with numbers, and if positive a new idle release value for 1.5.
+- **Investigated 2026-12-31 (read-only, nothing applied): small gain, and it does not make idle sessions free.**
+  - *Measured.* Five running sessions: 61 to 454Mi each, of which 290 to 300Mi is anonymous memory (the CLI's heap) once
+    a session has worked; the rest is page cache the kernel frees by itself. All sessions together: average 1.4Gi,
+    peak 5.3Gi (10 pods). Swap is off everywhere, the `zram` module is present on all four nodes, the pod cgroups have
+    `memory.reclaim`, and the root disks have 19 to 28G free (shared with Longhorn, so no room for a large swap file).
+  - *The quota works against the goal.* Under `LimitedSwap` a pod may swap `request / node RAM × swap size`. A session
+    (request 512Mi) on a 16G mini gets **133Mi with 4G of swap**; covering its 300Mi heap needs about 9G of swap.
+    Lowering the request to fit more idle pods lowers the swap quota by the same factor.
+  - *Nothing swaps without pressure.* The minis had 4 to 7Gi available at the time of measuring. The kernel only
+    swaps when it has to reclaim; swapping idle pods ahead of time needs a privileged helper that writes
+    `memory.reclaim` per pod.
+  - *Requests are the real limit on a long idle release.* The scheduler counts the 512Mi request, swap or not. The
+    control-plane mini is at 72 % memory requests, the other at 63 %.
+  - *Estimate.* zram of 8G on the two minis, zstd at about 3x: about 0.2Gi saved per idle session that is really
+    swapped out, so 0.3 to 0.5Gi on average and up to about 2Gi at the peak of ten pods. Wake-up from zram is under a
+    second for 300Mi (estimate, not measured).
+  - *Recommendation.* Do not build the idle release on swap. Raising it further is a question of requests: lower the
+    session request to what an idle session uses (about 384Mi) if more pods must fit. Swap stays a general topic on
+    the [zram page](zram.md#update-2026-12-31), where a canary on one mini is the next step if wanted.
 
 ### A database as the store for session state {#todo-state-db}
 
@@ -317,6 +336,28 @@ Each item is written to be picked up on its own.
   secrets from a working tree may be stored there; backups.
 - **First step:** a small schema (`notes`, `rescue`) and the `post-session` hook writing to both stores for a week.
 - **Done when:** a decision to move, or to keep Vault, with the reasons.
+- **Investigated 2026-12-31 (read-only): keep Vault, fix clean-up there. Decision is the owner's.**
+  - *Measured.* 9 rescue entries and 2 inbox entries after nine days. Largest rescue 158 KB (cap 1 MB), the rest
+    under 15 KB; notes 2 to 10 KB. The whole `kv` mount is 3 MB.
+  - *The real risk is the Vault volume, not the store type.* Vault runs on the `file` backend on a **128Mi** volume
+    (6.8 MB used) that holds every secret of the cluster. Session entries are never removed (no delete right), a key
+    keeps its old versions (no `max_versions` set on these keys), and the hook adds `-kept-<time>` copies. At today's
+    rate that is years, but one session that saves near the cap ten times writes about 13 MB, and a full volume stops
+    Vault writes for everything.
+  - *Why not Postgres now.* (1) A dozen small rows do not need a database. (2) The password would come from Vault, so
+    a pod release would depend on Vault **and** the database. (3) No always-on instance fits: `scratch-db` hibernates,
+    `service-db-pg` is tier 1 and stops first on a power cut, `smarthome-db-pg` is Home Assistant's; a new CNPG
+    cluster costs about 200Mi of memory on a cluster that is short of it, plus a volume and a backup. (4) Rescue
+    archives can hold secrets from a working tree; Vault encrypts at rest, Postgres and its backups do not.
+    (5) Sessions are cluster-admin, so access per table protects nothing. (6) The laptop review
+    (`claude-context-sync.sh --inbox`) would need a new path into the cluster.
+  - *What a database would really add:* queries and delete by age. Both are covered by the fix below.
+  - *Proposed instead (main + owner, small):* a nightly CronJob with its own Vault role that may `list` and delete
+    metadata **only** under `kv/claude-session/rescue/*` and `memory-inbox/*`: remove rescue entries that are empty
+    or older than 14 days and inbox entries the owner has merged; set `max_versions: 2` on those keys when they are
+    written; add the entry count and volume use to the health report (2.4). Optionally grow `vault-data` to 512Mi.
+  - *Look again when:* the [restricted environment](#todo-dev-env) wants saves above 1 MB. Then the kept disk per
+    session or object storage on the NAS fits better than rows in Postgres.
 
 ### A second, restricted environment {#todo-dev-env}
 
