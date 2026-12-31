@@ -107,7 +107,9 @@ nodes.Config.parameters.assignments.assignments.forEach((a) => {
 const clients = {}; // ip -> client
 let tsCounter = 100;
 let unifiFails = false;
+let unifiRebooting = false; // answers every call with its web page
 mock = (node, url, body) => {
+  if (unifiRebooting && node.startsWith('UniFi')) return { data: '<!doctype html><title>UniFi OS</title>' };
   if (node === 'UniFi clients' || node === 'UniFi lookup') {
     const ip = decodeURIComponent(url).match(/ipAddress\.eq\('([^']*)'\)/)[1];
     return { data: clients[ip] ? [clients[ip]] : [] };
@@ -316,4 +318,13 @@ await db.query('DELETE FROM gastwifi.requests');
 await freshPost(20, 'slack');
 await freshPost(21, 'unifi');
 ok('revoked access: a new request is posted immediately');
+// 14. UniFi rebooting (web page instead of data): no crash, no false success, works again afterwards
+await db.query('DELETE FROM gastwifi.requests');
+const ip30 = device(30);
+unifiRebooting = true;
+assert.deepEqual(await request(ip30, 'Els'), { state: 'unknown' });
+assert.equal((await status(ip30, true)).state, 'unknown');
+unifiRebooting = false;
+assert.deepEqual(await request(ip30, 'Els'), { state: 'pending' });
+ok('UniFi rebooting: request and lookup answer unknown, the next try works');
 console.log('all scenarios passed');

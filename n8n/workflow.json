@@ -233,9 +233,15 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 8000
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
         }
-      }
+      },
+      "onError": "continueRegularOutput"
     },
     {
       "id": "find-client",
@@ -247,7 +253,7 @@
         0
       ],
       "parameters": {
-        "jsCode": "const { ip, name } = $('Check input').first().json;\nconst c = ($input.first().json.data || []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\nif (!c) return [{ json: { claim: false, state: 'unknown' } }];\nif (c.access.authorized) return [{ json: { claim: false, state: 'approved' } }];\nconst id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;\nreturn [{ json: { claim: true, id, ip, name, mac: c.macAddress, clientId: c.id, device: c.name || 'onbekend' } }];"
+        "jsCode": "const { ip, name } = $('Check input').first().json;\n// UniFi rebooting answers with a web page or not at all: that is 'no device', never a crash\nconst list = $input.first().json.data;\nconst c = (Array.isArray(list) ? list : []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\nif (!c) return [{ json: { claim: false, state: 'unknown' } }];\nif (c.access.authorized) return [{ json: { claim: false, state: 'approved' } }];\nconst id = `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`;\nreturn [{ json: { claim: true, id, ip, name, mac: c.macAddress, clientId: c.id, device: c.name || 'onbekend' } }];"
       }
     },
     {
@@ -629,7 +635,12 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 8000
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
         },
         "sendBody": true,
         "specifyBody": "json",
@@ -690,7 +701,7 @@
         },
         "sendBody": true,
         "specifyBody": "json",
-        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, thread_ts: $('Decide').first().json.messageTs || $('Take').first().json.ts, text: '⚠️ Toelaten mislukt, klik opnieuw' }) }}"
+        "jsonBody": "={{ JSON.stringify({ channel: $('Config').first().json.channel, thread_ts: $('Decide').first().json.messageTs || $('Take').first().json.ts, text: '⚠️ Toelaten mislukt (herstart UniFi?), klik straks opnieuw' }) }}"
       },
       "onError": "continueErrorOutput"
     },
@@ -833,7 +844,12 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 8000
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
         }
       },
       "onError": "continueRegularOutput"
@@ -848,7 +864,7 @@
         320
       ],
       "parameters": {
-        "jsCode": "const ip = $('Check hello').first().json.ip;\nconst c = ($input.first().json.data || []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\n// a failed lookup must not turn an approved guest back into a new one\nconst failed = !Array.isArray($input.first().json.data);\nconst authorized = c?.access?.authorized === true || failed && $('Check hello').first().json.state === 'approved';\n// an authorized device needs no request, so it must not use up its automatic one either\nreturn [{ json: { mac: c && !authorized ? String(c.macAddress || '') : '', authorized } }];"
+        "jsCode": "const ip = $('Check hello').first().json.ip;\nconst list = $input.first().json.data;\nconst c = (Array.isArray(list) ? list : []).find((x) => x.ipAddress === ip && x.access?.type === 'GUEST');\n// a failed lookup must not turn an approved guest back into a new one\nconst failed = !Array.isArray(list);\nconst authorized = c?.access?.authorized === true || failed && $('Check hello').first().json.state === 'approved';\n// an authorized device needs no request, so it must not use up its automatic one either\nreturn [{ json: { mac: c && !authorized ? String(c.macAddress || '') : '', authorized } }];"
       }
     },
     {
@@ -1032,7 +1048,12 @@
         "authentication": "genericCredentialType",
         "genericAuthType": "httpHeaderAuth",
         "options": {
-          "timeout": 8000
+          "timeout": 8000,
+          "response": {
+            "response": {
+              "responseFormat": "json"
+            }
+          }
         },
         "sendBody": true,
         "specifyBody": "json",
