@@ -101,14 +101,11 @@ data:
                 - {name: HOME, value: /tmp/home}
                 - {name: EXTRA_RUNNER_ARGS, value: "$extra"}
                 - {name: MCP_ACCOUNTS, value: "$allowed"}
-                - {name: K8S_MCP_URL, value: "http://kubernetes-mcp-server.apps.svc.cluster.local:8080/mcp"}
                 - {name: KUBERNETES_SERVICE_HOST, value: kubernetes.default.svc}
                 - {name: KUBERNETES_SERVICE_PORT, value: "443"}
                 - {name: HA_URL, value: "http://homeassistant-service.smarthome.svc.cluster.local:8123"}
                 - {name: Z2M_URL, value: "http://zigbee2mqtt-service.smarthome.svc.cluster.local:8080"}
                 - {name: DISABLE_AUTOUPDATER, value: "1"}
-                - name: HA_TOKEN
-                  valueFrom: {secretKeyRef: {name: ha-token, key: token, optional: true}}
               securityContext:
                 allowPrivilegeEscalation: false
                 readOnlyRootFilesystem: true
@@ -124,14 +121,12 @@ data:
                 - {name: scripts, mountPath: /etc/ssh/ssh_config.d/claude.conf, subPath: ssh-claude.conf, readOnly: true}
                 $ha_mount
                 - {name: work-order, mountPath: /etc/claude/work-order, readOnly: true}
-                - {name: ssh, mountPath: /etc/claude/ssh, readOnly: true}
           volumes:
             - {name: workspace, emptyDir: {sizeLimit: 15Gi}}
             - {name: tmp, emptyDir: {}}
             - {name: managed, configMap: {name: claude-session-managed}}
             - {name: scripts, configMap: {name: claude-session-scripts, defaultMode: 0555}}
             - {name: work-order, secret: {secretName: "wo-$id"}}
-            - {name: ssh, secret: {secretName: claude-ssh-key, optional: true, defaultMode: 0440}}
             $ha_volume
     JOB
     )"

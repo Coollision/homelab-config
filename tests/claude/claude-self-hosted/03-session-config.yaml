@@ -2,8 +2,7 @@ apiVersion: v1
 kind: ConfigMap
 metadata: {name: claude-session-managed, namespace: claude-runners}
 data:
-  # Managed settings win over what the server pre-approves (deny > ask > allow). Mutating cluster-MCP tools prompt on
-  # the phone every time; the MCP credential file and the Claude config are out of reach of the agent.
+  # Managed settings win over what the server pre-approves (deny > ask > allow). Removals prompt on the phone; the MCP credential file and the Claude config are out of reach of the agent.
   managed-settings.json: |
     {
       "disableBypassPermissionsMode": "disable",
@@ -51,10 +50,6 @@ data:
     #!/bin/bash
     set -eu
     mkdir -p "$HOME/.ssh"; chmod 700 "$HOME/.ssh"
-    # Optional SSH identity from a Secret (mounted group-readable by fsGroup, which ssh refuses): copy with 0600.
-    if [ -r /etc/claude/ssh/id_ed25519 ]; then
-      install -m 600 /etc/claude/ssh/id_ed25519 "$HOME/.ssh/id_ed25519"
-    fi
     # The runner clones the session's repos BEFORE session-wrapper.sh loads GH_TOKEN, so private repos failed to
     # clone. Load the same token here, for git only. If anything fails, start as before (public repos still work).
     VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
@@ -303,7 +298,6 @@ data:
       [ -n "$d" ] || return 0
       mkdir -p "$2" && jq -r '.tgz_b64' <<<"$d" | base64 -d | tar -xzf - --exclude='._*' -C "$2" 2>/dev/null || echo "session-wrapper: could not unpack $1" >&2
     }
-    url="$K8S_MCP_URL"; hdr=""
     jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token 2>/dev/null || true)"
     vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" \
           -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" </dev/null 2>/dev/null | jq -r '.auth.client_token // empty')"
@@ -316,10 +310,13 @@ data:
         export GIT_CONFIG_COUNT=4 \
           GIT_CONFIG_KEY_0=credential.https://github.com.helper GIT_CONFIG_VALUE_0='!/usr/local/bin/gh auth git-credential' \
           GIT_CONFIG_KEY_1=user.name GIT_CONFIG_VALUE_1='Claude (cluster session)' \
-          GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2='claude-session@users.noreply.github.com' \
+          GIT_CONFIG_KEY_2=user.email GIT_CONFIG_VALUE_2='claude-session@invalid' \
           GIT_CONFIG_KEY_3=core.hooksPath GIT_CONFIG_VALUE_3=.githooks
           # pre-push = identifier scan (public repo). The pre-commit wiki-sync would start a nested claude: off.
           export SKIP_WIKI_SYNC=1
+        # Commit as the token owner's own GitHub noreply address (a made-up one can belong to a stranger).
+        noreply="$(timeout 8 gh api user --jq '"\(.id)+\(.login)@users.noreply.github.com"' </dev/null 2>/dev/null || true)"
+        case "$noreply" in *+*@users.noreply.github.com) export GIT_CONFIG_VALUE_2="$noreply" ;; esac
       fi
       # Patterns for the pre-push identifier scan (a copy of kv/shared/identifier-patterns). Without it pushes are blocked.
       pat="$(vget identifier-patterns)"
@@ -364,14 +361,12 @@ data:
         unpack "memory-inbox/$k" "$inbox/$k"
       done
       unpack skills "$cfg/skills"
-      sec="$(vget k8s-mcp)"
-      [ -n "$sec" ] && url="$(jq -r --arg d "$url" '.url // $d' <<<"$sec")" && hdr="$(jq -r '.authorization // empty' <<<"$sec")"
       curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" \
         </dev/null >/dev/null 2>&1 || true
     else
       echo "session-wrapper: Vault login failed; starting without secrets, memory and skills" >&2
     fi
-    unset vt jwt sec envs key
+    unset vt jwt envs key
     # Work saved when an earlier pod of this session was released. Claude sees cse_<id>, the hooks session_<id>.
     # Output goes to stderr only: stdout is the protocol stream.
     sid="${CLAUDE_CODE_REMOTE_SESSION_ID:-${CLAUDE_RUNNER_SESSION_ID:-}}"
@@ -417,12 +412,13 @@ data:
       echo "# Operator context (copied from the laptop at session start)"
       echo
       echo "You are the operator's homelab assistant, started from their phone. Admin access is intended: use kubectl,"
-      echo "argocd, ansible, ssh and the cluster MCP to check and fix issues. Prefer GitOps for lasting changes."
+      echo "argocd, ansible and ssh to check and fix issues. Prefer GitOps for lasting changes."
       echo "Destructive cluster actions (namespaces, PVs, PVCs, Longhorn volumes) need the operator's approval."
       if [ -n "${ANSIBLE_INVENTORY:-}" ]; then
         echo "Nodes: the private ansible inventory is at $ANSIBLE_INVENTORY (already the default for ansible). ssh picks the"
         echo "right login user per node by itself: use the plain host name, do not pass a user. When you check all nodes,"
-        echo "compare with the inventory and report every node you could not reach."
+        echo "compare with the inventory and report every node you could not reach. A host that only takes a password"
+        echo "fails with a plain 'Permission denied' (ssh runs with BatchMode=yes): pass -o BatchMode=no for those."
       else
         echo "WARNING: the private ansible inventory could not be loaded. Tell the operator before you check or update nodes."
       fi
@@ -487,7 +483,7 @@ data:
       fi
     } > "$cfg/CLAUDE.md"
     umask 077
-    jq -n --arg url "$url" --arg h "$hdr" --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
+    jq -n --arg hau "${HA_URL:-}" --arg hat "${HA_TOKEN:-}" \
       --arg nu "${N8N_MCP_URL:-http://n8n-service.smarthome.svc.cluster.local:5678/mcp-server/http}" --arg nt "${N8N_MCP_TOKEN:-}" \
       '{mcpServers:(
          {}
