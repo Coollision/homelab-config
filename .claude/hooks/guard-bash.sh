@@ -17,9 +17,37 @@ if echo "$cmd" | grep -qE '(^|[;&|[:space:]])vault[[:space:]]+kv[[:space:]]+(del
   echo "Blocked: Vault deletes/undeletes need explicit user approval (read wiki secrets page + scripts/vault-audit.sh first)." >&2
   exit 2
 fi
-# Cluster sessions only: on the laptop the owner may ask for this.
-if [ -n "${CLAUDE_CODE_REMOTE:-}" ] && echo "$cmd" | grep -qE '(^|[;&|[:space:]])SKIP_IDENTIFIER_SCAN='; then
-  echo "Blocked: the repo is public; fix the commit instead of skipping the identifier scan." >&2
-  exit 2
+# Cluster sessions only: on the laptop the owner may ask for these.
+[ -n "${CLAUDE_CODE_REMOTE:-}" ] || exit 0
+has() { grep -qiE -- "$1" <<<"$cmd"; }
+deny() { echo "Blocked: $1" >&2; exit 2; }
+keys_only='jq[[:space:]].*keys'
+
+has '(^|[;&|[:space:]])SKIP_IDENTIFIER_SCAN=' && deny "the repo is public; fix the commit instead of skipping the identifier scan."
+
+# The rest stops accidents that would put a secret value in the transcript. It is not a barrier against intent.
+if has 'kubectl[^|;&]*[[:space:]](get|edit)[[:space:]]([^|;&]*[[:space:],])?secrets?([[:space:]/,]|$)' &&
+  { has '(-o|--output)[=[:space:]]*(yaml|json|jsonpath|go-template|custom-columns)' || has 'kubectl[^|;&]*[[:space:]]edit[[:space:]]'; } &&
+  ! has "$keys_only"; then
+  deny "this prints secret values. Use 'kubectl describe secret <name>', '-o name', or '-o json | jq \".data|keys\"'."
 fi
+if has '(^|[;&|[:space:]])vault[[:space:]]+(kv[[:space:]]+get|read)[[:space:]]' &&
+  ! has "$keys_only|\|[[:space:]]*vault[[:space:]]+kv[[:space:]]+(put|patch)|kubectl[^|]*create[[:space:]]+secret"; then
+  deny "this prints secret values. Show names only (-format=json | jq '.data.data|keys'), or pipe straight into the command that needs it."
+fi
+if has 'curl' && has '/v1/kv/data/' && ! has "$keys_only|-X[[:space:]]*(POST|PUT)|[[:space:]](-d|--data[a-z-]*)[[:space:]=]"; then
+  deny "this prints secret values. Pipe into jq '.data.data|keys', or run the command that needs a key through with-secret."
+fi
+if has 'curl[^|;&]*[[:space:]](-[a-z]*v[a-z]*|--verbose|--trace[a-z-]*)([[:space:]]|$)' &&
+  has 'authorization|x-vault-token|api[-_]?key|token|[[:space:]]-u[[:space:]]'; then
+  deny "curl -v prints the request headers with the key. Use -sS -w '%{http_code}'."
+fi
+if has "with-secret[^;&|]*--[[:space:]](([^;&|]*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|[^;&|]*((echo|printf)[^|;&]*\\\$[^|;&]*($|[;&])|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
+  deny "this prints the key that with-secret hands to the command."
+fi
+if has '(^|[;&|[:space:]])(cat|head|tail|less|more|grep|rg|sed|awk|base64|xxd|od|strings|cp)[[:space:]][^|;&]*(\.secret-cache|session-mcp\.json|\.identifier-patterns|\.ssh/id_|\.scratch-db/|/proc/[^[:space:]]*/environ|ha-config/secrets\.yaml)'; then
+  deny "that file holds secrets and would be printed. Use it without reading it out (with-secret, source, --from-env-file)."
+fi
+has 'gh[[:space:]]+auth[[:space:]]+(token|status[^|;&]*(--show-token|[[:space:]]-t([[:space:]]|$)))|credential[[:space:]]+fill' &&
+  deny "this prints the GitHub token."
 exit 0

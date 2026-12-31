@@ -183,16 +183,16 @@ spec:
         #    too, and they are the ones that went stale unnoticed before.
         #  - `for: 26h` always spans one nightly run, so a volume that was already stale when this rule
         #    was added gets one night to catch up before anyone is paged.
-        #  - Weekly-only volumes (recurring-job group `default` without backup-daily) get 8 days: esphome
-        #    and the claude-runners tool cache. Job labels are not in the metrics, so they are named here;
+        #  - Weekly-only volumes (recurring-job group `default` without backup-daily) get 8 days: esphome,
+        #    the claude-runners tool cache and the erp-test test database. Job labels are not in the metrics, so they are named here;
         #    add new weekly-only volumes.
         - alert: LonghornVolumeBackupStale
           expr: >-
-            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{volume!="esphome", pvc_namespace!="claude-runners"} > 0) > 2 * 86400)
+            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{volume!="esphome", pvc_namespace!~"claude-runners|erp-test"} > 0) > 2 * 86400)
             or
             (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{volume="esphome"} > 0) > 8 * 86400)
             or
-            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{pvc_namespace="claude-runners"} > 0) > 8 * 86400)
+            (time() - max by (volume, pvc_namespace, pvc) (longhorn_volume_last_backup_at{pvc_namespace=~"claude-runners|erp-test"} > 0) > 8 * 86400)
           for: 26h
           labels:
             severity: warning

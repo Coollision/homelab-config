@@ -2,7 +2,8 @@
 
 [← Back to Home](../Home.md) · Related: [Observability](../01-platform/observability.md) · [k3s tuning](k3s-tuning.md) · [Ansible](../00-setup/ansible.md)
 
-> **Status (2026-12-16):** research draft, nothing applied. Swap is off on every node today. Verdict: **not worth a
+> **Status (2026-12-31):** research draft, nothing applied;
+> [re-measured 2026-12-31](#update-2026-12-31). Swap is off on every node today. Verdict: **not worth a
 > cluster-wide rollout now**; at most a measured canary on one amd64 worker. Dashboard "Node Memory & Swap (zram)"
 > (`grafana-dashboards/node-memory-zram.json`, uid `node-memory-zram`) is ready to show before/after.
 
@@ -35,6 +36,33 @@ LimitedSwap. ³ The Pi kernel has PSI off (`psi=1` missing from `cmdline.txt`).
   argocd application-controller, bazarr, ha-mcp, tautulli, a test squid) plus child processes, not global OOM.
 - Longhorn instance-managers (1.3-1.7 GiB each) have **no memory request** (CPU only), so LimitedSwap gives them 0
   swap. 60 of 151 pods are BestEffort (also 0 swap). No pod is Guaranteed.
+
+## Update 2026-12-31: pressure is real since the Claude sessions started {#update-2026-12-31}
+
+Measured again after nine days of self-hosted sessions (from 2026-12-22). K3s is now v1.37; kernels unchanged.
+
+| Last 14 days | cp-16G | w-16G | pi-8G | vm-6G |
+|---|---|---|---|---|
+| MemAvailable minimum | 1.6 GiB | 3.0 GiB | 1.5 GiB | **0.2 GiB** |
+| Memory PSI `some`, worst 5 minutes | **84 %** | 12 % | n/a | **62 %** |
+| Hours with PSI above 5 % | 9 | 1 | n/a | 20+ |
+| Memory requests / allocatable (now) | 72 % | 63 % | 46 % | 31 % |
+
+- **vm-6G ran out for real** (under 0.5 GiB available on several days, three session pods evicted on 2026-12-25). It is
+  also the node where swap helps least: little eligible memory, 3 vCPU for compression. The fix there is placement:
+  keep sessions and other overflow off it (a required, not preferred, affinity to the minis) or give the VM more RAM.
+- **cp-16G shows high PSI while 1.6 GiB stays available**: that is reclaim inside containers at their own limit
+  (build and test runs in session pods, the OOM kill bursts of 20 to 50 on the same days), not a full node. Swap adds
+  only the pod's small quota on top of the limit (133 MiB for a session with 4 GiB of swap), so it delays those
+  kills a little and fixes nothing. Those runs belong in the scratch namespace or the restricted environment.
+- **Session pods as swap candidates:** see [pod swap for idle pods](claude-sessions-hardening.md#todo-swap):
+  about 0.2 GiB per idle session with 8 GiB of zram, nothing without pressure.
+- **Sizing changes with this:** `min(RAM/4, 4 GiB)` gives a session too little quota. If a canary runs, use 8 GiB of
+  zram on the mini; worst case the pods fill about 5 GiB of it, which costs under 2 GiB of RAM at 3x.
+- **Verdict now:** still no cluster-wide rollout. A canary on **w-16G** (zram 8 GiB, `LimitedSwap`,
+  `MemorySwapMax=0` on `system.slice`) is cheap, easy to undo and answers the open points; expected gain on that node
+  about 1 GiB under pressure. Gain for the whole cluster, minis only: 1.5 to 3 GiB of 44 GiB. A swap file on the
+  SSD is out: 19 to 28 GiB free on the root disks, shared with Longhorn.
 
 ## 2. How swap would behave here {#semantics}
 

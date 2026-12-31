@@ -182,7 +182,7 @@ pod requests 150m; the Vault read shows up in the audit log.
     `SKIP_IDENTIFIER_SCAN` block applies to cluster sessions only.
   - Done when: a force-push and a `--no-verify` are blocked in a session, a broken `values.yaml` edit is reported at
     once, and a session on another repo is not slowed down.
-- [ ] **2.2 Keys on demand** *(main for the design, Sonnet for the scripts)*. Nothing secret in the session
+- [x] **2.2 Keys on demand** *(main for the design, Sonnet for the scripts)*. Nothing secret in the session
   environment; each consumer fetches its key from Vault when it needs it.
   - One helper in the scripts ConfigMap: `secret.sh <NAME>` logs in with the pod's ServiceAccount, reads the key from
     `kv/claude-session/env`, revokes the token, and caches the value for 15 minutes in a `0600` file under `$HOME`.
@@ -201,10 +201,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     skills on the Home Assistant volume.
   - Done when: `env` in a session shows no token or key, a push works, the HA tools work, and the reads are visible
     in the audit log (1.4).
-  - As written: the helper is `/scripts/with-secret NAME -- command`, which passes a key to that one command and never
-    prints it. `runner-start.sh` no longer loads `GH_TOKEN` itself: the clone uses the same credential helper. The guard
-    hook also refuses, in cluster sessions, the usual commands that would print a secret (a guard rail, not a boundary).
-    Still to confirm: the sync and the test above.
+  - Done 2027-01-01: the helper is `/scripts/with-secret NAME -- command`, which passes a key to that one command and
+    never prints it (instead of `secret.sh`). The guard hook also refuses, in cluster sessions, the usual commands that
+    would print a secret (a guard rail, not a boundary). Tested live.
 - [x] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
   others: `tests/claude/claude-scratch/` on the `tests` branch (the namespace comes from the second path segment, so
   give the objects their own `namespace: claude-scratch` like the sibling app does).
@@ -244,6 +243,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     (`scripts/claude-context-sync.sh --inbox`, then publish); the session never writes `kv/claude-session/memory`.
   - *Health report:* leftovers in `claude-scratch`, scratch databases, rescue entries and their age, unreviewed notes
     waiting, age of the session image, days until the runner update deadline (2027-02-16).
+  - Progress: the loading side is written: `inbox-load.sh` (tidied entry plus newer ones), `memory-save.sh --tidy DIR`
+    to store it, and `claude-context-sync.sh --inbox` follows the same rule (`--all` shows everything). Still open: the
+    scheduled task and its prompts.
 - [x] **2.5 Branch clean-up at session end** *(Sonnet)*. In the "Finishing a session" part of the generated
   `CLAUDE.md`: delete remote `claude/*` branches that are fully merged into `master`
   (`git branch -r --merged origin/master`), never others, never one with an open PR, and name them in the closing
@@ -313,6 +315,25 @@ Each item is written to be picked up on its own.
 - **First step:** one mini PC only, with a swap file, and a test session left idle for a few hours; compare memory
   and the time to the first answer.
 - **Done when:** a recommendation with numbers, and if positive a new idle release value for 1.5.
+- **Investigated 2026-12-31 (read-only, nothing applied): small gain, and it does not make idle sessions free.**
+  - *Measured.* Five running sessions: 61 to 454Mi each, of which 290 to 300Mi is anonymous memory (the CLI's heap) once
+    a session has worked; the rest is page cache the kernel frees by itself. All sessions together: average 1.4Gi,
+    peak 5.3Gi (10 pods). Swap is off everywhere, the `zram` module is present on all four nodes, the pod cgroups have
+    `memory.reclaim`, and the root disks have 19 to 28G free (shared with Longhorn, so no room for a large swap file).
+  - *The quota works against the goal.* Under `LimitedSwap` a pod may swap `request / node RAM × swap size`. A session
+    (request 512Mi) on a 16G mini gets **133Mi with 4G of swap**; covering its 300Mi heap needs about 9G of swap.
+    Lowering the request to fit more idle pods lowers the swap quota by the same factor.
+  - *Nothing swaps without pressure.* The minis had 4 to 7Gi available at the time of measuring. The kernel only
+    swaps when it has to reclaim; swapping idle pods ahead of time needs a privileged helper that writes
+    `memory.reclaim` per pod.
+  - *Requests are the real limit on a long idle release.* The scheduler counts the 512Mi request, swap or not. The
+    control-plane mini is at 72 % memory requests, the other at 63 %.
+  - *Estimate.* zram of 8G on the two minis, zstd at about 3x: about 0.2Gi saved per idle session that is really
+    swapped out, so 0.3 to 0.5Gi on average and up to about 2Gi at the peak of ten pods. Wake-up from zram is under a
+    second for 300Mi (estimate, not measured).
+  - *Recommendation.* Do not build the idle release on swap. Raising it further is a question of requests: lower the
+    session request to what an idle session uses (about 384Mi) if more pods must fit. Swap stays a general topic on
+    the [zram page](zram.md#update-2026-12-31), where a canary on one mini is the next step if wanted.
 
 ### Better auto-sleep for the scratch database {#todo-scratch-sleep}
 
@@ -322,6 +343,18 @@ Each item is written to be picked up on its own.
   CloudNativePG hibernation) without cutting a test that pauses between connections. The simple fallback is a
   half-hourly job that hibernates after two idle checks in a row.
 - **Done when:** a forgotten database sleeps within an hour and a test with pauses is not cut off.
+
+### Redacting secret values from tool output {#todo-redact}
+
+- **Why:** the block rules only catch known command forms. A value can still reach the transcript through
+  `kubectl exec ... env`, application logs or a config file.
+- **Findings (2026-12-31):** a `PostToolUse` hook can replace a tool's output, but only for calls that succeed, and
+  whether the stored transcript then holds the redacted text is unproven. No ready-made tool matches against Vault:
+  `hushout` matches exact values from `.env` files (feeding it from Vault would be our own glue); HCP Vault Radar
+  matches against Vault by hash but is a scanner that finds leaks afterwards, not a block.
+- **Find out:** with a fake canary key, whether redacted output also stays out of the phone view, the pod log and
+  Loki; whether a scan afterwards (to know what to rotate) is worth more than redaction.
+- **Also open:** dropping the sessions' general Vault read (only `claude-session/*`), after a week of audit log.
 
 ### A database as the store for session state {#todo-state-db}
 
@@ -333,6 +366,28 @@ Each item is written to be picked up on its own.
   secrets from a working tree may be stored there; backups.
 - **First step:** a small schema (`notes`, `rescue`) and the `post-session` hook writing to both stores for a week.
 - **Done when:** a decision to move, or to keep Vault, with the reasons.
+- **Investigated 2026-12-31 (read-only): keep Vault, fix clean-up there. Decision is the owner's.**
+  - *Measured.* 9 rescue entries and 2 inbox entries after nine days. Largest rescue 158 KB (cap 1 MB), the rest
+    under 15 KB; notes 2 to 10 KB. The whole `kv` mount is 3 MB.
+  - *The real risk is the Vault volume, not the store type.* Vault runs on the `file` backend on a **128Mi** volume
+    (6.8 MB used) that holds every secret of the cluster. Session entries are never removed (no delete right), a key
+    keeps its old versions (no `max_versions` set on these keys), and the hook adds `-kept-<time>` copies. At today's
+    rate that is years, but one session that saves near the cap ten times writes about 13 MB, and a full volume stops
+    Vault writes for everything.
+  - *Why not Postgres now.* (1) A dozen small rows do not need a database. (2) The password would come from Vault, so
+    a pod release would depend on Vault **and** the database. (3) No always-on instance fits: `scratch-db` hibernates,
+    `service-db-pg` is tier 1 and stops first on a power cut, `smarthome-db-pg` is Home Assistant's; a new CNPG
+    cluster costs about 200Mi of memory on a cluster that is short of it, plus a volume and a backup. (4) Rescue
+    archives can hold secrets from a working tree; Vault encrypts at rest, Postgres and its backups do not.
+    (5) Sessions are cluster-admin, so access per table protects nothing. (6) The laptop review
+    (`claude-context-sync.sh --inbox`) would need a new path into the cluster.
+  - *What a database would really add:* queries and delete by age. Both are covered by the fix below.
+  - *Proposed instead (main + owner, small):* a nightly CronJob with its own Vault role that may `list` and delete
+    metadata **only** under `kv/claude-session/rescue/*` and `memory-inbox/*`: remove rescue entries that are empty
+    or older than 14 days and inbox entries the owner has merged; set `max_versions: 2` on those keys when they are
+    written; add the entry count and volume use to the health report (2.4). Optionally grow `vault-data` to 512Mi.
+  - *Look again when:* the [restricted environment](#todo-dev-env) wants saves above 1 MB. Then the kept disk per
+    session or object storage on the NAS fits better than rows in Postgres.
 
 ### A second, restricted environment {#todo-dev-env}
 

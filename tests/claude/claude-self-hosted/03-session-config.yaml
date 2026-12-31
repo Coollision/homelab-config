@@ -73,6 +73,52 @@ data:
         StrictHostKeyChecking accept-new
         AddressFamily inet
         BatchMode yes
+  inbox-load.sh: |
+    #!/bin/bash
+    # Unpack the unreviewed notes into DIR: the tidied entry (memory-inbox/_tidy, written by the weekly run) plus only
+    # the entries saved after it was made. Usage: VT=<vault token> inbox-load.sh DIR STAMP. STAMP gets the load time,
+    # and only when everything could be read, so a tidy run never marks unread notes as done.
+    set -uo pipefail
+    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    dir="$1" stamp="$2"
+    rm -f "$stamp"
+    now="$(date -u +%Y-%m-%dT%H:%M:%S)"
+    tmp="$(mktemp)"; trap 'rm -f "$tmp"' EXIT
+    ok=1 since=""
+    api() { curl -sS --max-time 10 -H "X-Vault-Token: $VT" -o "$tmp" -w '%{http_code}' "$VAULT_ADDR/v1/kv/$1" </dev/null 2>/dev/null; }
+    load() { # entry-path name
+      local code created
+      code="$(api "data/claude-session/$1")"
+      case "$code" in
+        200) ;;
+        404) return 0 ;;
+        *) ok=0; echo "inbox-load: could not read $1 (HTTP $code)" >&2; return 0 ;;
+      esac
+      created="$(jq -r '.data.metadata.created_time[0:19]' "$tmp")"
+      if [ "$2" = _tidy ]; then
+        since="$(jq -r '.data.data.as_of // ""' "$tmp")"
+        # Never later than the moment the tidied entry was written.
+        if [[ "$since" > "$created" ]]; then since="$created"; fi
+      elif [ -n "$since" ] && [[ "$created" < "$since" ]]; then
+        return 0
+      fi
+      mkdir -p "$dir/$2"
+      if ! jq -r '.data.data.tgz_b64' "$tmp" | base64 -d | tar -xzf - --exclude='._*' -C "$dir/$2" 2>/dev/null; then
+        ok=0; [ "$2" != _tidy ] || since=""; echo "inbox-load: could not unpack $1" >&2
+      fi
+    }
+    load memory-inbox/_tidy _tidy
+    # "legacy" is the single shared entry used before 2026-12-31.
+    load memory-inbox legacy
+    code="$(api "metadata/claude-session/memory-inbox?list=true")"
+    case "$code" in
+      200) for k in $(jq -r '.data.keys[]? | select(test("^[A-Za-z0-9_-]+$"))' "$tmp"); do
+             [ "$k" = _tidy ] || load "memory-inbox/$k" "$k"
+           done ;;
+      404) ;;
+      *) ok=0; echo "inbox-load: could not list the inbox (HTTP $code)" >&2 ;;
+    esac
+    [ "$ok" = 0 ] || echo "$now" > "$stamp"
   memory-save.sh: |
     #!/bin/bash
     # Save this session's memory notes to Vault, one entry per session (kv/claude-session/memory-inbox/<session>), so
@@ -82,6 +128,24 @@ data:
     VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
     SA_TOKEN_FILE="${SA_TOKEN_FILE:-/var/run/secrets/kubernetes.io/serviceaccount/token}"
     mdir="${CLAUDE_MEMORY_DIR:-}"
+    # --tidy DIR (weekly run): store DIR as memory-inbox/_tidy. Sessions started later load it instead of every entry
+    # saved before this session loaded the inbox.
+    if [ "${1:-}" = --tidy ]; then
+      dir="${2:-}"
+      [ -f "$dir/MEMORY.md" ] || { echo "memory-save: refusing, $dir/MEMORY.md is missing" >&2; exit 1; }
+      as_of="$(cat "$mdir.inbox-as-of" 2>/dev/null || true)"
+      [ -n "$as_of" ] || { echo "memory-save: refusing, the inbox was not fully loaded in this session" >&2; exit 1; }
+      tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
+      tar -C "$dir" -czf "$tmp/memory.tgz" .
+      [ "$(wc -c < "$tmp/memory.tgz")" -le 500000 ] || { echo "memory-save: refusing, the tidied set is over 500 kB" >&2; exit 1; }
+      vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" -d "{\"role\":\"claude-session\",\"jwt\":\"$(cat "$SA_TOKEN_FILE")\"}" | jq -r '.auth.client_token // empty')"
+      [ -n "$vt" ] || { echo "memory-save: Vault login failed" >&2; exit 1; }
+      trap 'curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" >/dev/null 2>&1 || true; rm -rf "$tmp"' EXIT
+      printf '{"data":{"as_of":"%s","tgz_b64":"%s"}}' "$as_of" "$(base64 -w0 < "$tmp/memory.tgz")" > "$tmp/body.json"
+      curl -fsS --max-time 15 -H "X-Vault-Token: $vt" -X POST -d @"$tmp/body.json" "$VAULT_ADDR/v1/kv/data/claude-session/memory-inbox/_tidy" >/dev/null
+      echo "memory-save: saved the tidied notes (as of $as_of UTC) to kv/claude-session/memory-inbox/_tidy"
+      exit 0
+    fi
     [ -d "$mdir" ] || { echo "memory-save: no memory dir (CLAUDE_MEMORY_DIR=$mdir)" >&2; exit 1; }
     [ -f "$mdir/MEMORY.md" ] || { echo "memory-save: refusing to save, $mdir/MEMORY.md is missing" >&2; exit 1; }
     # Claude sees cse_<id>, the runner hooks see session_<id>: same id, one name.
@@ -555,13 +619,9 @@ data:
       unpack memory "$mdir"
       # Untouched copy of the reviewed set, so memory-save.sh stores only what this session changed.
       unpack memory "$mdir.reviewed"
-      # Unreviewed notes: one entry per session. "legacy" is the single shared entry used before 2026-12-31.
-      inbox="$cfg/memory-inbox"
-      unpack memory-inbox "$inbox/legacy"
-      for k in $(curl -fsS --max-time 10 -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/metadata/claude-session/memory-inbox?list=true" \
-                 </dev/null 2>/dev/null | jq -r '.data.keys[]? | select(test("^[A-Za-z0-9_-]+$"))'); do
-        unpack "memory-inbox/$k" "$inbox/$k"
-      done
+      # Unreviewed notes: one entry per session, or the tidied set plus what was saved after it.
+      VT="$vt" bash /scripts/inbox-load.sh "$cfg/memory-inbox" "$mdir.inbox-as-of" </dev/null >&2 ||
+        echo "session-wrapper: unreviewed notes not fully loaded" >&2
       unpack skills "$cfg/skills"
       curl -fsS --max-time 5 -X POST -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/auth/token/revoke-self" \
         </dev/null >/dev/null 2>&1 || true
