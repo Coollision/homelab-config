@@ -31,8 +31,9 @@ cannot pin standby runners to an account, so a standby runner could claim someon
 
 Orchestrator and session pods run `ghcr.io/coollision/claude-session:latest` (`imagePullPolicy: Always`). It is built from
 `images/claude-session` on `master` by the `claude-session-image` workflow: smoke-tested, published on changes and weekly,
-tool versions bumped by Renovate. A new build reaches the next session pod; restart the orchestrator to move it too.
-To pin or roll back, set `RUNNER_IMAGE` and the orchestrator `image` to a `sha-<8>` tag.
+tool versions bumped by Renovate. A new build reaches the next session pod; Keel rolls the orchestrator within an hour
+(the app shows OutOfSync until the next sync). To pin or roll back, set `RUNNER_IMAGE` and the orchestrator `image` to a
+`sha-<8>` tag.
 
 ## Capacity
 
@@ -106,7 +107,9 @@ in `claude` (a leftover `claude-tools` volume goes with its namespace). The Vaul
 
 ## Rescue and memory
 
-- When a pod is released or killed, the `post-session` hook saves uncommitted and unpushed work to
-  `kv/claude-session/rescue/<session>`; in a session, `bash /scripts/rescue-restore.sh` lists and unpacks it.
-- `memory-save.sh` writes `kv/claude-session/memory-inbox`. Sessions load it as unreviewed notes; review it from the
-  laptop with `scripts/claude-context-sync.sh --inbox`.
+- When a pod is released or drained, the `post-session` hook saves uncommitted and unpushed work to
+  `kv/claude-session/rescue/<session>`; `rescue-apply.sh` puts it back when the session resumes, and the entry is
+  emptied once nothing is left unsaved. An evicted or killed pod saves nothing. Manual: `rescue-restore.sh`.
+- `memory-save.sh` writes one entry per session, `kv/claude-session/memory-inbox/<session>`, with the changed notes
+  only. Sessions load them as unreviewed notes; review them from the laptop with
+  `scripts/claude-context-sync.sh --inbox`.

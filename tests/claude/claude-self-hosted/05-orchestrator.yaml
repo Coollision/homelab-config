@@ -141,6 +141,12 @@ metadata:
   name: claude-orchestrator
   namespace: claude
   labels: {app: claude-orchestrator}
+  # Keel rolls the orchestrator when a new claude-session:latest is published (session pods pull it anyway).
+  annotations:
+    keel.sh/policy: force
+    keel.sh/match-tag: "true"
+    keel.sh/trigger: poll
+    keel.sh/pollSchedule: "@hourly"
 spec:
   replicas: 1
   strategy: {type: Recreate}
