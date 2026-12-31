@@ -109,7 +109,9 @@ in `claude` (a leftover `claude-tools` volume goes with its namespace). The Vaul
 
 - When a pod is released or drained, the `post-session` hook saves uncommitted and unpushed work to
   `kv/claude-session/rescue/<session>`; `rescue-apply.sh` puts it back when the session resumes, and the entry is
-  emptied once nothing is left unsaved. An evicted or killed pod saves nothing. Manual: `rescue-restore.sh`.
+  emptied once nothing is left unsaved. An entry is applied only once; one that could not be restored is copied to
+  `rescue/<session>-kept-<time>` before it is overwritten. Stashes, gitignored files and extra worktrees are not saved,
+  and an evicted or killed pod saves nothing. Manual: `rescue-restore.sh`.
 - `memory-save.sh` writes one entry per session, `kv/claude-session/memory-inbox/<session>`, with the changed notes
   only. Sessions load them as unreviewed notes; review them from the laptop with
   `scripts/claude-context-sync.sh --inbox`.
