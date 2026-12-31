@@ -46,6 +46,13 @@
       Decision 2026-11-20: alert via Prometheus + Alertmanager like every other cluster alert, not an HA automation (HA down = no alert).
       Blocker: nothing exports the bridge state (mosquitto-exporter only reads `$SYS`), and an extra exporter would not catch a hung Z2M that keeps its MQTT connection, so it is not worth a new component yet. Revisit if a real stuck-Z2M signal exists (e.g. a Z2M health or last-message-age metric).
 
+- [ ] **Restart pods when a Vault secret changes** (asked 2026-12-31): a general fix for all apps. A
+      `checksum/secret` annotation does not work here: Helm hashes the `<secret:kv/...>` placeholder before
+      argocd-lovely-plugin fills in the value, so the hash never changes and the pod needs a manual
+      `kubectl rollout restart`. First candidate: [Stakater Reloader](https://github.com/stakater/Reloader), which
+      watches the rendered Secret in the cluster (not deployed today). Seen on the `guest-wifi` branch after rotating
+      its portal secret.
+
 ## Dated items and decisions
 
 - [x] **Usenet (Eweka) + Spotweb for Dutch and kids content.** Done 2026-11-28: the Eweka account was bought in the Black
