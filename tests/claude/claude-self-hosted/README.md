@@ -57,7 +57,10 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 - Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
   after loading: `env` (API keys, `GH_TOKEN`, `HA_TOKEN`, `N8N_MCP_TOKEN`), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
   `identifier-patterns`.
-- Sessions can read, create and change every secret under `kv/`, but not delete or destroy (policy in setup step 4).
+- Sessions can read every secret under `kv/`. They write only their own notes, rescue and state paths, and can create but
+  never change a secret under `workload/` and `system/` (policy in setup step 4). Vault logs every access to stdout.
+- Managed hooks block force-push, `--no-verify`, skipping the identifier scan and Vault deletes, and validate chart edits
+  in a clone of this repo (`guard-bash.sh`, `post-edit-validate.sh`, copies of `.claude/hooks/` on `master`).
   The wrapper revokes its own token; a session can log in again with its ServiceAccount.
 - `GH_TOKEN` gives full `gh` and `git push`, `master` included (some skills push there). Force-push is denied in
   managed settings, a guard rail only.
@@ -86,8 +89,13 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 
    ```sh
    vault policy write claude-session - <<'EOF'
-   path "kv/data/*"     { capabilities = ["create", "read", "update", "patch"] }
-   path "kv/metadata/*" { capabilities = ["read", "list"] }
+   path "kv/data/*"                               { capabilities = ["read"] }
+   path "kv/metadata/*"                           { capabilities = ["read", "list"] }
+   path "kv/data/claude-session/memory-inbox/*"   { capabilities = ["create", "read", "update"] }
+   path "kv/data/claude-session/rescue/*"         { capabilities = ["create", "read", "update"] }
+   path "kv/data/claude-session/state/*"          { capabilities = ["create", "read", "update"] }
+   path "kv/data/workload/*"                      { capabilities = ["create", "read"] }
+   path "kv/data/system/*"                        { capabilities = ["create", "read"] }
    EOF
    ```
 
