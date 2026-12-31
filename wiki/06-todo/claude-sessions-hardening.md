@@ -2,7 +2,7 @@
 
 [← Back to Home](../Home.md) · Related: [Claude agent gateway and remote sessions](claude-agent-gateway.md#self-hosted) · [Claude SSH identity](claude-ssh-identity.md) · [Internal HTTPS and SSH keys](internal-https-ssh-keys.md) · [Secrets and Vault](../01-platform/secrets-vault.md)
 
-> **Status (2026-12-31): decided, nothing built.** Outcome of the review of the self-hosted session setup
+> **Status (2026-12-31): phase 1 is live except 1.3 and 1.4 (the live Vault steps).** Outcome of the review of the self-hosted session setup
 > (`tests/claude/claude-self-hosted/` on the `tests` branch). Every item below was decided by the owner on that date.
 > The phases are written so that one agent can pick up one task without the review conversation.
 
@@ -66,14 +66,14 @@ Runner facts checked against `claude self-hosted-runner --help` (2.1.356) and th
 Goal: close the persistence path through Vault, get an audit trail, stop wasting reservations, stop losing notes and
 work. All tasks are independent unless stated.
 
-- [ ] **1.1 Memory inbox per session** *(Sonnet; must be live before 1.3)*.
+- [x] **1.1 Memory inbox per session** *(Sonnet; must be live before 1.3)*.
   - `memory-save.sh`: write to `kv/claude-session/memory-inbox/<session id>`; drop the `memory-inbox-prev` copy.
   - `session-wrapper.sh`: list `kv/metadata/claude-session/memory-inbox?list=true` and unpack every entry into
     `$cfg/memory-inbox/<session id>/`.
   - `scripts/claude-context-sync.sh --inbox` (on `master`): walk all entries and diff each against the local memory.
   - The old single key `kv/claude-session/memory-inbox` stays readable; the laptop script shows it as `legacy`.
   - Done when: two test sessions each save a note and both notes are present for a third session.
-- [ ] **1.2 Rescue hook** *(Sonnet)*.
+- [x] **1.2 Rescue hook** *(Sonnet)*.
   - `post-session`: exit non-zero and print `post-session: save FAILED` when the Vault login or the POST fails (today
     the last command is `revoke-self`, so a failed save exits 0). Print the `saved <n> bytes` line on success.
   - `session-wrapper.sh`: when `kv/claude-session/rescue/<this session id>` exists, restore it into the fresh clone
@@ -118,16 +118,16 @@ work. All tasks are independent unless stated.
   - Not in git: note it in [Secrets and Vault](../01-platform/secrets-vault.md), with the Loki query for the Vault pod.
   - Done when: `vault audit list` shows it and a read from a session pod is visible in Loki. Watch the log volume for
     a few days (ArgoCD reads on every render); filter in Alloy only if it matters.
-- [ ] **1.5 Sizing** *(Sonnet)*. In the `spawn-runner` hook in `05-orchestrator.yaml`:
+- [x] **1.5 Sizing** *(Sonnet)*. In the `spawn-runner` hook in `05-orchestrator.yaml`:
   - `--release-idle-session-min 90` (was 30); leave `--kill-session-after-min 450`.
   - CPU request `150m`; memory request `512Mi`, limits `2` CPU and `2Gi`, `MAX_RUNNERS` 10 and the ResourceQuota stay.
   - Update the Capacity section of the README.
   - Why 90: an idle homelab session costs about 0.4Gi and almost no CPU, and most resumes come within 90 minutes.
     Raise it further only after the [swap investigation](#todo-swap).
-- [ ] **1.6 Ignore repo-committed settings** *(Sonnet)*. Add `--trust-workspace false` to the runner command in
+- [x] **1.6 Ignore repo-committed settings** *(Sonnet)*. Add `--trust-workspace false` to the runner command in
   `runner-start.sh`. Done when: a session on this repo still loads `CLAUDE.md`, `.claude/skills` and `.claude/agents`
   (the docs only list permissions, hooks, model and sandbox keys as ignored; confirm it).
-- [ ] **1.7 Clean-up** *(Sonnet; one item needs the owner)*.
+- [x] **1.7 Clean-up** *(Sonnet; one item needs the owner)*.
   - Remove `K8S_MCP_URL` from the Job spec and `url`, `hdr`, `sec` and the `k8s-mcp` lookup from the wrapper: no
     Kubernetes MCP server is ever added. Fix the comments in `04-networkpolicy.yaml` and the managed settings that
     still mention the cluster MCP.
@@ -137,8 +137,9 @@ work. All tasks are independent unless stated.
     noreply address at session start from `gh api user` (`<id>+<login>@users.noreply.github.com`).
   - Add to the generated `CLAUDE.md`: hosts that only take a password fail with a plain "Permission denied" because of
     `BatchMode yes`; pass `-o BatchMode=no` for those.
-  - PVC `claude-runners/claude-tools` (3Gi, unused, waiting for prune): **owner OK needed** before it is deleted.
-- [ ] **1.8 Session instructions** *(Sonnet)*. In the `CLAUDE.md` block that `session-wrapper.sh` writes:
+  - PVC `claude-runners/claude-tools` deleted on 2026-12-31 with the owner's OK. Its volume is kept (`Retain`), the PV
+    shows `Released`; deleting that PV and the Longhorn volume is still open.
+- [x] **1.8 Session instructions** *(Sonnet)*. In the `CLAUDE.md` block that `session-wrapper.sh` writes:
   - *Resource rules:* the cluster is small. Look at `kubectl top nodes` before heavy work, use subagents before asking
     for more sessions, run experiments in `claude-scratch` only (once [2.3](#phase-2) exists), clean up before
     reporting done.
@@ -146,7 +147,7 @@ work. All tasks are independent unless stated.
     owner.
   - *Done means:* pushed, synced and verified live, not only committed.
   - *Unreviewed notes:* list the titles of the notes in `$cfg/memory-inbox/*` in the block, still as hints to verify.
-- [ ] **1.9 Orchestrator follows the image through Keel** *(Sonnet)*. The orchestrator only picks up
+- [x] **1.9 Orchestrator follows the image through Keel** *(Sonnet)*. The orchestrator only picks up
   `claude-session:latest` when it restarts. Add to the Deployment in `05-orchestrator.yaml` the annotations the shared
   library renders for `keel.policy: force` (`lib/shared-lib/templates/_app-podtemplate.tpl`): `keel.sh/policy: force`,
   `keel.sh/match-tag: "true"`, `keel.sh/trigger: poll`, `keel.sh/pollSchedule: "@hourly"`.
@@ -155,6 +156,10 @@ work. All tasks are independent unless stated.
     next manual sync. Add an `ignoreDifferences` entry in `applications/set-tests.yaml` only if that is annoying (that
     file is cluster-wide: show the diff to the owner).
   - A restart of the orchestrator does not touch running sessions; a session started in those seconds waits.
+
+Tested on 2026-12-31 with a session started from the laptop and its pod drained: repo `CLAUDE.md` and skills load,
+the note got its own inbox entry, and uncommitted and untracked files were back after the resume. Not yet seen: notes
+from two sessions side by side, a push from a new session, a real 90 minute release.
 
 **Phase 1 test (one phone session):** no secret can be overwritten in `kv/claude-session/env`; a note saved by two
 sessions survives; work survives a release and a resume without asking; `git push` to a `claude/*` branch works; the
