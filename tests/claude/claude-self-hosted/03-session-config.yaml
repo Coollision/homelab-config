@@ -136,36 +136,130 @@ data:
   post-session: |
     #!/bin/bash
     # Runner lifecycle hook: keep unpushed work when a pod is released, killed or drained. It goes to Vault
-    # (kv/claude-session/rescue/<session>), never to the public repo. Restore with rescue-restore.sh.
+    # (kv/claude-session/rescue/<session>), never to the public repo. rescue-apply.sh restores it on resume.
     set -u
     VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    SA_TOKEN_FILE="${SA_TOKEN_FILE:-/var/run/secrets/kubernetes.io/serviceaccount/token}"
+    RESCUE_DIR="${RESCUE_DIR:-/tmp/rescue}"
+    fail() { echo "post-session: save FAILED: $*" >&2; exit 1; }
     g() { git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
-    tmp="$(mktemp -d)"; trap 'rm -rf "$tmp"' EXIT
-    n=0; IFS=':'
+    sid="${CLAUDE_RUNNER_SESSION_ID:-}"; [ -n "$sid" ] || fail "no session id"
+    sid="session_${sid#*_}"
+    tmp="$(mktemp -d)"; vt=""
+    cleanup() {
+      [ -z "$vt" ] || curl -fsS --max-time 5 -H "X-Vault-Token: $vt" -X POST "$VAULT_ADDR/v1/auth/token/revoke-self" >/dev/null 2>&1
+      rm -rf "$tmp"
+    }
+    trap cleanup EXIT
+    n=0; seen=0; IFS=':'
     for ws in ${CLAUDE_RUNNER_WORKSPACE_PATHS:-}; do
-      cd "$ws" 2>/dev/null || continue
+      cd "$ws" 2>/dev/null && g rev-parse --git-dir >/dev/null 2>&1 || continue
+      seen=$((seen+1))
       name="$(basename "$ws")"; out="$tmp/save/$name"; mkdir -p "$out"
-      g diff HEAD --binary --no-ext-diff --no-textconv > "$out/uncommitted.patch" 2>/dev/null
-      g ls-files --others --exclude-standard -z | tar --null -T - -cf "$out/untracked.tar" 2>/dev/null
+      g diff HEAD --binary --no-ext-diff --no-textconv > "$out/uncommitted.patch" || fail "git diff in $name"
+      g ls-files --others --exclude-standard -z | tar --null -T - -cf "$out/untracked.tar" || fail "untracked files in $name"
       if [ -n "$(g rev-list HEAD --not --remotes 2>/dev/null | head -1)" ]; then
-        g bundle create "$out/unpushed.bundle" HEAD --not --remotes >/dev/null 2>&1
+        g bundle create "$out/unpushed.bundle" HEAD --not --remotes >/dev/null 2>&1 || fail "git bundle in $name"
       fi
       [ -s "$out/uncommitted.patch" ] || rm -f "$out/uncommitted.patch"
       tar -tf "$out/untracked.tar" 2>/dev/null | grep -q . || rm -f "$out/untracked.tar"
-      if [ -n "$(ls -A "$out")" ]; then n=$((n+1)); else rmdir "$out"; fi
+      if [ -n "$(ls -A "$out")" ]; then
+        n=$((n+1))
+        # Where it belongs, so the restore can put the same branch and commit back.
+        printf '%s\n' "$ws" > "$out/path"
+        g symbolic-ref -q --short HEAD > "$out/branch"
+        g rev-parse HEAD > "$out/head"
+      else rmdir "$out"; fi
     done
     unset IFS
-    [ "$n" -gt 0 ] || exit 0
-    tar -C "$tmp/save" -czf "$tmp/save.tgz" . || exit 1
-    size=$(wc -c < "$tmp/save.tgz")
-    [ "$size" -le 5000000 ] || { echo "post-session: $size bytes of unpushed work is too large to save" >&2; exit 1; }
-    jwt="$(cat /var/run/secrets/kubernetes.io/serviceaccount/token)"
+    # Nothing unsaved: empty an older entry, or the next resume restores work that is already pushed. Only when this pod
+    # handled that entry (marker from rescue-apply.sh), never after a failed or skipped restore.
+    [ "$n" -gt 0 ] || { [ "$seen" -gt 0 ] && [ -f "$RESCUE_DIR/$sid.handled" ] && [ -f "$RESCUE_DIR/$sid.had-entry" ]; } || exit 0
+    if [ "$n" -gt 0 ]; then
+      tar -C "$tmp/save" -czf "$tmp/save.tgz" . || fail "tar"
+      size=$(wc -c < "$tmp/save.tgz")
+      [ "$size" -le 5000000 ] || fail "$size bytes of unpushed work is too large"
+      b64="$(base64 -w0 < "$tmp/save.tgz")"
+    else
+      size=0; b64=""
+    fi
+    jwt="$(cat "$SA_TOKEN_FILE")"
     vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" | jq -r '.auth.client_token // empty')"
-    [ -n "$vt" ] || { echo "post-session: Vault login failed, unpushed work is lost" >&2; exit 1; }
-    printf '{"data":{"tgz_b64":"%s","reason":"%s"}}' "$(base64 -w0 < "$tmp/save.tgz")" "${CLAUDE_RUNNER_EXIT_REASON:-}" > "$tmp/body.json"
+    [ -n "$vt" ] || fail "Vault login failed, unpushed work is lost"
+    printf '{"data":{"tgz_b64":"%s","reason":"%s"}}' "$b64" "${CLAUDE_RUNNER_EXIT_REASON:-}" > "$tmp/body.json"
     curl -fsS --max-time 15 -H "X-Vault-Token: $vt" -X POST -d @"$tmp/body.json" \
-      "$VAULT_ADDR/v1/kv/data/claude-session/rescue/$CLAUDE_RUNNER_SESSION_ID" >/dev/null && echo "post-session: saved $size bytes" >&2
+      "$VAULT_ADDR/v1/kv/data/claude-session/rescue/$sid" >/dev/null || fail "writing to Vault"
+    echo "post-session: saved $size bytes" >&2
+  rescue-apply.sh: |
+    #!/bin/bash
+    # Put the work saved by post-session back into the fresh clone, before Claude starts:  rescue-apply.sh <session_id>
+    # Writes a one-line result to $RESCUE_DIR/<session>.status (the wrapper adds it to CLAUDE.md). On any problem the
+    # unpacked entry stays in $RESCUE_DIR/<session> and the Vault entry is left alone.
+    set -u
+    VAULT_ADDR="${VAULT_ADDR:-http://vault.secrets.svc.cluster.local:8200}"
+    SA_TOKEN_FILE="${SA_TOKEN_FILE:-/var/run/secrets/kubernetes.io/serviceaccount/token}"
+    RESCUE_DIR="${RESCUE_DIR:-/tmp/rescue}"
+    WORKSPACE_ROOT="${WORKSPACE_ROOT:-/workspace}"
+    sid="$1"; d="$RESCUE_DIR/$sid"
+    mkdir -p "$RESCUE_DIR"
+    # Once per pod: a second start of Claude must not apply the same patch over newer work.
+    [ -f "$RESCUE_DIR/$sid.tried" ] && exit 0
+    : > "$RESCUE_DIR/$sid.tried"
+    say() { printf '%s\n' "$*" > "$RESCUE_DIR/$sid.status"; echo "rescue-apply: $*" >&2; }
+    handled() { : > "$RESCUE_DIR/$sid.handled"; }
+    failed() { say "Saved work from before the resume could NOT be restored completely: $*. Look in $d (per repo: uncommitted.patch, untracked.tar, unpushed.bundle) before redoing work."; exit 0; }
+    g() { git -c core.fsmonitor=false -c core.hooksPath=/dev/null "$@"; }
+    jwt="$(cat "$SA_TOKEN_FILE")"
+    vt="$(curl -fsS --max-time 8 -X POST "$VAULT_ADDR/v1/auth/kubernetes/login" -d "{\"role\":\"claude-session\",\"jwt\":\"$jwt\"}" | jq -r '.auth.client_token // empty')"
+    [ -n "$vt" ] || { say "Saved work could not be checked (Vault login failed). Run bash /scripts/rescue-restore.sh $sid before redoing work."; exit 0; }
+    body="$(mktemp)"
+    code="$(curl -sS --max-time 15 -H "X-Vault-Token: $vt" -o "$body" -w '%{http_code}' "$VAULT_ADDR/v1/kv/data/claude-session/rescue/$sid")"
     curl -fsS --max-time 5 -H "X-Vault-Token: $vt" -X POST "$VAULT_ADDR/v1/auth/token/revoke-self" >/dev/null 2>&1
+    case "$code" in
+      404) rm -f "$body"; handled; exit 0 ;;
+      200) ;;
+      *) rm -f "$body"; say "Saved work could not be checked (Vault HTTP $code). Run bash /scripts/rescue-restore.sh $sid before redoing work."; exit 0 ;;
+    esac
+    b64="$(jq -r '.data.data.tgz_b64 // empty' "$body")"; rm -f "$body"
+    [ -n "$b64" ] || { handled; exit 0; }
+    : > "$RESCUE_DIR/$sid.had-entry"
+    mkdir -p "$d"
+    printf '%s' "$b64" | base64 -d | tar -xzf - -C "$d" || failed "the archive does not unpack"
+    done_repos=""
+    for r in "$d"/*/; do
+      r="${r%/}"; name="$(basename "$r")"
+      ws="$(cat "$r/path" 2>/dev/null)"
+      case "$ws" in "$WORKSPACE_ROOT"/*) ;; *) ws="" ;; esac
+      [ -n "$ws" ] && [ -d "$ws/.git" ] || { [ "$(basename "$PWD")" = "$name" ] && ws="$PWD"; }
+      [ -n "$ws" ] && cd "$ws" 2>/dev/null || failed "no clone of $name here"
+      [ -z "$(g status --porcelain)" ] || failed "the clone of $name already has changes"
+      head="$(cat "$r/head" 2>/dev/null)"; branch="$(cat "$r/branch" 2>/dev/null)"
+      if [ -n "$head" ]; then
+        [ "$(g rev-parse --is-shallow-repository)" != true ] || g fetch -q --unshallow origin >/dev/null 2>&1
+        g fetch -q origin '+refs/heads/*:refs/remotes/origin/*' >/dev/null 2>&1
+        if [ -f "$r/unpushed.bundle" ]; then
+          g fetch -q "$r/unpushed.bundle" HEAD >/dev/null 2>&1 || failed "the commits of $name do not load"
+        fi
+        if [ -n "$branch" ]; then
+          g checkout -q -B "$branch" "$head" >/dev/null 2>&1 || failed "cannot check out $branch in $name"
+        else
+          g checkout -q --detach "$head" >/dev/null 2>&1 || failed "cannot check out the saved commit in $name"
+        fi
+      elif [ -f "$r/unpushed.bundle" ]; then
+        # Entry saved before branch and commit were recorded.
+        g pull -q --ff-only "$r/unpushed.bundle" HEAD >/dev/null 2>&1 || failed "the commits of $name do not fit"
+      fi
+      if [ -f "$r/uncommitted.patch" ]; then
+        g apply --3way --binary "$r/uncommitted.patch" >/dev/null 2>&1 || failed "the patch for $name has conflicts"
+        g reset -q >/dev/null 2>&1
+      fi
+      if [ -f "$r/untracked.tar" ]; then
+        tar -xf "$r/untracked.tar" --skip-old-files || failed "untracked files of $name"
+      fi
+      done_repos="$done_repos $name (branch ${branch:-detached})"
+    done
+    handled
+    say "Unpushed work from before the resume was restored:$done_repos. Check git status; nothing needs to be redone or unpacked."
   rescue-restore.sh: |
     #!/bin/bash
     # List saved work, or unpack one entry into /tmp/rescue/<session>:  rescue-restore.sh [session_id]
@@ -178,7 +272,9 @@ data:
       curl -fsS -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/metadata/claude-session/rescue?list=true" | jq -r '.data.keys[]' || echo "nothing saved"
     else
       d="/tmp/rescue/$1"; mkdir -p "$d"
-      curl -fsS -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/rescue/$1" | jq -r .data.data.tgz_b64 | base64 -d | tar -xzf - -C "$d"
+      b64="$(curl -fsS -H "X-Vault-Token: $vt" "$VAULT_ADDR/v1/kv/data/claude-session/rescue/$1" | jq -r .data.data.tgz_b64)"
+      [ -z "$b64" ] || printf '%s' "$b64" | base64 -d | tar -xzf - -C "$d"
+      [ -n "$(ls -A "$d")" ] || { echo "entry $1 is empty: nothing was left unsaved"; exit 0; }
       echo "unpacked into $d: per repo uncommitted.patch (git apply), untracked.tar, unpushed.bundle (git pull <bundle> HEAD)"
     fi
   session-wrapper.sh: |
@@ -276,6 +372,15 @@ data:
       echo "session-wrapper: Vault login failed; starting without secrets, memory and skills" >&2
     fi
     unset vt jwt sec envs key
+    # Work saved when an earlier pod of this session was released. Claude sees cse_<id>, the hooks session_<id>.
+    # Output goes to stderr only: stdout is the protocol stream.
+    sid="${CLAUDE_CODE_REMOTE_SESSION_ID:-${CLAUDE_RUNNER_SESSION_ID:-}}"
+    rescue_status=""
+    if [ -n "$sid" ]; then
+      sid="session_${sid#*_}"
+      bash /scripts/rescue-apply.sh "$sid" </dev/null >&2 3>&-
+      rescue_status="$(cat "/tmp/rescue/$sid.status" 2>/dev/null || true)"
+    fi
     # argocd runs in --core mode against the Kubernetes API, namespace argocd (see the argocd wrapper in images/claude-session/Dockerfile)
     mkdir -p "$HOME/.kube"
     cat > "$HOME/.kube/argocd-config" <<KUBE
@@ -367,8 +472,9 @@ data:
         echo
       fi
       echo "## Lost work"
-      echo "Unpushed work of a released pod is saved privately. bash /scripts/rescue-restore.sh lists it,"
-      echo "bash /scripts/rescue-restore.sh <session_id> unpacks it. After a resume, check this before redoing work."
+      echo "Uncommitted and unpushed work of a released pod is saved privately and put back when the session resumes."
+      echo "An evicted or killed pod saves nothing. bash /scripts/rescue-restore.sh lists saved entries."
+      if [ -n "$rescue_status" ]; then echo "$rescue_status"; fi
       echo
       if [ -d /ha-config/.claude ]; then
         echo "## Home Assistant"
