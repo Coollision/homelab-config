@@ -67,7 +67,6 @@ Neither mini finished its shutdown, the VM's data disk and two NAS volumes neede
 | Finding | Why it can stay |
 |---|---|
 | Daily Longhorn backup job marked failed that night | Every volume in it still got a backup |
-| `LonghornVolumeBackupStale` for `erp-test` | Weekly backup measured against a 2-day limit, older than the outage |
 | Error lines from Vaultwarden, Thread and Spotweb | Same before the outage, the services work |
 | `Nameserver limits exceeded` in the kubelet log | More than 3 resolvers configured; the first 3 are used |
 | UPS driver drops out for up to a minute several times a day | The watchdog in the `nut` pod restarts it |

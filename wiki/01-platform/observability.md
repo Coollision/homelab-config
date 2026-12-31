@@ -181,7 +181,7 @@ and is used by both Alertmanager and Grafana provisioning.
   robustness alerts miss, see
   [Known Issues → stuck snapshot cleanup](../05-operations/known-issues.md#longhorn-stuck-snapshot-cleanup).
 - *Longhorn backups* (`LonghornVolumeBackupStale`): an attached volume whose last backup is >2 days old
-  (>8 days for the weekly `esphome`). Sleeping volumes and volumes that never had a backup (monitoring) are
+  (>8 days for the weekly-only `esphome`, `claude-runners` and `erp-test` volumes). Sleeping volumes and volumes that never had a backup (monitoring) are
   left out, so a new volume whose backups never start is not caught.
 - *CronJobs* (`cronjobs.alerts`): Longhorn `system-backup-daily` without a success for 3 days. `cert-push` has its
   own staleness rules. The stock `KubeJobFailed` is disabled: it kept firing on old failed Jobs.
