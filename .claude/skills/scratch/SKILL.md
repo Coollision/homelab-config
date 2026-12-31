@@ -32,7 +32,7 @@ For a build or test suite that does not fit the session's 2Gi, run a Job there w
 `down`. Each test gets its own database, `scratch_<yyyymmdd>_<session>_<purpose>`; use schemas inside it if parts must
 share it. Connection settings land in `~/.scratch-db/<name>.env`: load them with `set -a; . <file>; set +a`, or make a
 Secret for a pod with `secret <name>`. Never print the file. Never use the `arr-stack` or `smarthome` clusters for
-tests.
+tests. A pod that has just started can be refused for a second or two, so retry the first connection.
 
 ## Leftovers
 

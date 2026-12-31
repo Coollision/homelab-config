@@ -201,7 +201,7 @@ pod requests 150m; the Vault read shows up in the audit log.
     skills on the Home Assistant volume.
   - Done when: `env` in a session shows no token or key, a push works, the HA tools work, and the reads are visible
     in the audit log (1.4).
-- [ ] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
+- [x] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
   others: `tests/claude/claude-scratch/` on the `tests` branch (the namespace comes from the second path segment, so
   give the objects their own `namespace: claude-scratch` like the sibling app does).
   - Namespace `claude-scratch`; ResourceQuota (about 2 CPU and 4Gi requested, 15 pods); LimitRange with small
@@ -306,6 +306,15 @@ Each item is written to be picked up on its own.
 - **First step:** one mini PC only, with a swap file, and a test session left idle for a few hours; compare memory
   and the time to the first answer.
 - **Done when:** a recommendation with numbers, and if positive a new idle release value for 1.5.
+
+### Better auto-sleep for the scratch database {#todo-scratch-sleep}
+
+- **Why:** `scratch-db` sleeps only when a session runs `scratch-db.sh down`, or at 04:17 when the clean-up job finds
+  nobody connected. A session that forgets leaves it awake until then, and nothing wakes it on a connection.
+- **Find out:** whether something can sleep and wake it by itself (a connection proxy, Sablier or KEDA in front of
+  CloudNativePG hibernation) without cutting a test that pauses between connections. The simple fallback is a
+  half-hourly job that hibernates after two idle checks in a row.
+- **Done when:** a forgotten database sleeps within an hour and a test with pauses is not cut off.
 
 ### A database as the store for session state {#todo-state-db}
 
