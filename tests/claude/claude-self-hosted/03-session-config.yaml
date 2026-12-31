@@ -77,7 +77,7 @@ data:
     unset jwt vt
     exec claude self-hosted-runner \
       --environment-secret-file /etc/claude/work-order/environment-secret \
-      --base-dir /workspace --capacity 1 --health-host 127.0.0.1 \
+      --base-dir /workspace --capacity 1 --health-host 127.0.0.1 --trust-workspace false \
       --exec-path /scripts/session-wrapper.sh --hooks-dir /scripts ${EXTRA_RUNNER_ARGS:-}
   ssh-claude.conf: |
     # System-wide client config (the pod's HOME is not the passwd home, so ~/.ssh/config would be ignored).
