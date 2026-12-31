@@ -201,7 +201,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     skills on the Home Assistant volume.
   - Done when: `env` in a session shows no token or key, a push works, the HA tools work, and the reads are visible
     in the audit log (1.4).
-- [ ] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
+  - Built 2026-12-31 as `with-secret NAME -- command` (no way to print a value) instead of `secret.sh`, plus block
+    rules in the guard hook for commands that print secrets (cluster sessions only). Not yet synced or tested live.
+- [x] **2.3 Scratch space** *(Sonnet for the manifests and the skill; main for the review)*. A new app next to the
   others: `tests/claude/claude-scratch/` on the `tests` branch (the namespace comes from the second path segment, so
   give the objects their own `namespace: claude-scratch` like the sibling app does).
   - Namespace `claude-scratch`; ResourceQuota (about 2 CPU and 4Gi requested, 15 pods); LimitRange with small
@@ -325,6 +327,27 @@ Each item is written to be picked up on its own.
   - *Recommendation.* Do not build the idle release on swap. Raising it further is a question of requests: lower the
     session request to what an idle session uses (about 384Mi) if more pods must fit. Swap stays a general topic on
     the [zram page](zram.md#update-2026-12-31), where a canary on one mini is the next step if wanted.
+
+### Better auto-sleep for the scratch database {#todo-scratch-sleep}
+
+- **Why:** `scratch-db` sleeps only when a session runs `scratch-db.sh down`, or at 04:17 when the clean-up job finds
+  nobody connected. A session that forgets leaves it awake until then, and nothing wakes it on a connection.
+- **Find out:** whether something can sleep and wake it by itself (a connection proxy, Sablier or KEDA in front of
+  CloudNativePG hibernation) without cutting a test that pauses between connections. The simple fallback is a
+  half-hourly job that hibernates after two idle checks in a row.
+- **Done when:** a forgotten database sleeps within an hour and a test with pauses is not cut off.
+
+### Redacting secret values from tool output {#todo-redact}
+
+- **Why:** the block rules only catch known command forms. A value can still reach the transcript through
+  `kubectl exec ... env`, application logs or a config file.
+- **Findings (2026-12-31):** a `PostToolUse` hook can replace a tool's output, but only for calls that succeed, and
+  whether the stored transcript then holds the redacted text is unproven. No ready-made tool matches against Vault:
+  `hushout` matches exact values from `.env` files (feeding it from Vault would be our own glue); HCP Vault Radar
+  matches against Vault by hash but is a scanner that finds leaks afterwards, not a block.
+- **Find out:** with a fake canary key, whether redacted output also stays out of the phone view, the pod log and
+  Loki; whether a scan afterwards (to know what to rotate) is worth more than redaction.
+- **Also open:** dropping the sessions' general Vault read (only `claude-session/*`), after a week of audit log.
 
 ### A database as the store for session state {#todo-state-db}
 
