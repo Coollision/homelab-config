@@ -23,7 +23,8 @@ if [ "${1:-}" = --inbox ]; then
   for k in legacy $keys; do
     path="claude-session/memory-inbox/$k"; [ "$k" != legacy ] || path=claude-session/memory-inbox
     b64="$(vault kv get -mount=kv -field=tgz_b64 "$path" 2>/dev/null)" || continue
-    mkdir -p "$out/$k"; printf '%s' "$b64" | base64 -d | tar -xzf - -C "$out/$k"
+    mkdir -p "$out/$k"
+    printf '%s' "$b64" | base64 -d | tar -xzf - -C "$out/$k" || { echo "=== $k: does not unpack, skipped" >&2; continue; }
     # Only regular files: an entry is written by a session, so a link in it must not be followed.
     (cd "$out/$k" && find . -type f ! -name '._*') | while IFS= read -r f; do
       cmp -s "$mem/$f" "$out/$k/$f" && continue
