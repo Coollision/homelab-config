@@ -42,7 +42,7 @@ if has 'curl[^|;&]*[[:space:]](-[a-z]*v[a-z]*|--verbose|--trace[a-z-]*)([[:space
   has 'authorization|x-vault-token|api[-_]?key|token|[[:space:]]-u[[:space:]]'; then
   deny "curl -v prints the request headers with the key. Use -sS -w '%{http_code}'."
 fi
-if has "with-secret[^;&|]*--[[:space:]]((.*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|.*((echo|printf)[^|]*\\\$[^|]*$|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
+if has "with-secret[^;&|]*--[[:space:]](([^;&|]*[[:space:]'\"])?(env|printenv)([[:space:]'\"|;>]|$)|[^;&|]*((echo|printf)[^|;&]*\\\$[^|;&]*($|[;&])|set[[:space:]]+-[a-z]*x|sh[[:space:]]+-[a-z]*x))"; then
   deny "this prints the key that with-secret hands to the command."
 fi
 if has '(^|[;&|[:space:]])(cat|head|tail|less|more|grep|rg|sed|awk|base64|xxd|od|strings|cp)[[:space:]][^|;&]*(\.secret-cache|session-mcp\.json|\.identifier-patterns|\.ssh/id_|\.scratch-db/|/proc/[^[:space:]]*/environ|ha-config/secrets\.yaml)'; then
