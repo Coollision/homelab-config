@@ -1,0 +1,70 @@
+# Own CNPG cluster: Kept needs PostgreSQL 18, pgvector and four logins of its own (upstream "managed Postgres" SQL).
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: kept-db-pg
+  namespace: {{ .Release.Namespace }}
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.3-system-trixie
+  affinity:
+    nodeAffinity:
+      preferredDuringSchedulingIgnoredDuringExecution:
+        - weight: 100
+          preference:
+            matchExpressions:
+              - key: type
+                operator: NotIn
+                values: ["rpi"]
+  storage:
+    pvcTemplate:
+      accessModes: [ReadWriteOnce]
+      resources:
+        requests:
+          storage: 5Gi
+      storageClassName: longhorn
+      volumeName: kept-db-pg-data
+  resources:
+    requests:
+      cpu: 30m
+      memory: 192Mi
+    limits:
+      memory: 512Mi
+  bootstrap:
+    initdb:
+      database: kept
+      owner: kept_owner
+      secret:
+        name: pgrole-kept-owner
+      postInitSQL:
+        - CREATE ROLE kept_app LOGIN
+        - ALTER ROLE kept_app SET statement_timeout = '15s'
+        - ALTER ROLE kept_app SET idle_in_transaction_session_timeout = '30s'
+      postInitApplicationSQL:
+        - CREATE EXTENSION IF NOT EXISTS pg_trgm WITH SCHEMA public
+        - CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public
+        - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
+        - ALTER SCHEMA public OWNER TO kept_owner
+  managed:
+    roles:
+{{- range list "app" "auth" "system" }}
+      - name: kept_{{ . }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: pgrole-kept-{{ . }}
+{{- end }}
+{{- range $role := list "owner" "app" "auth" "system" }}
+---
+apiVersion: v1
+kind: Secret
+metadata:
+  name: pgrole-kept-{{ $role }}
+  namespace: {{ $.Release.Namespace }}
+type: kubernetes.io/basic-auth
+stringData:
+  username: kept_{{ $role }}
+  password: <secret:kv/data/workload/apps/kept~db-{{ $role }}>
+{{- end }}

@@ -1,0 +1,51 @@
+# Static Longhorn volume for the database, same pattern as smarthome-db-cnpg: protected, daily backup.
+apiVersion: longhorn.io/v1beta2
+kind: Volume
+metadata:
+  name: kept-db-pg-data
+  namespace: storage
+  annotations:
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+  labels:
+    protect: "true"
+    backup-type: daily
+    recurring-job.longhorn.io/backup-daily: enabled
+    recurring-job.longhorn.io/snapshot-2h: enabled
+    recurring-job-group.longhorn.io/default: enabled
+spec:
+  accessMode: rwo
+  dataEngine: v1
+  dataLocality: best-effort
+  frontend: blockdev
+  numberOfReplicas: 3
+  size: "5368709120"
+  diskSelector: []
+  nodeSelector: []
+  replicaAutoBalance: ignored
+  revisionCounterDisabled: true
+  snapshotDataIntegrity: ignored
+  Standby: false
+  migratable: false
+---
+apiVersion: v1
+kind: PersistentVolume
+metadata:
+  name: kept-db-pg-data
+  annotations:
+    longhorn.io/volume-name: kept-db-pg-data
+    argocd.argoproj.io/sync-options: Delete=false,Prune=false
+spec:
+  capacity:
+    storage: 5Gi
+  volumeMode: Filesystem
+  accessModes:
+    - ReadWriteOnce
+  persistentVolumeReclaimPolicy: Retain
+  storageClassName: longhorn
+  csi:
+    driver: driver.longhorn.io
+    fsType: ext4
+    volumeHandle: kept-db-pg-data
+  claimRef:
+    namespace: {{ .Release.Namespace }}
+    name: kept-db-pg-1

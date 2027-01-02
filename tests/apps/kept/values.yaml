@@ -1,0 +1,97 @@
+# Kept (https://github.com/keptinventory/kept): household inventory, boxes with QR labels, warranties, maintenance.
+# Trial from the `tests` branch, built to be promoted to workload/apps/kept as is (same namespace, so the data stays).
+# It has no "auth off" switch; a sign-in over https lasts 30 days and renews with use. Internal only.
+# Secrets: Vault kv/workload/apps/kept. The encryption keys are generated on first boot into the /config volume.
+deployment:
+  image:
+    repository: ghcr.io/keptinventory/kept
+    tag: 1.14.18
+  ports:
+    http: 8080
+
+# Migrations run with the owner login, before the server starts (upstream uses a Job for the same command).
+initContainers:
+  - name: migrate
+    image: ghcr.io/keptinventory/kept:1.14.18 # keep equal to deployment.image.tag
+    command: [kept, migrate]
+    env:
+      - name: KEPT_OWNER_DATABASE_URL
+        valueFrom: {secretKeyRef: {name: kept-env, key: owner-url}}
+      - name: KEPT_PUBLIC_URL
+        value: https://kept.<secret:kv/data/shared/domains~domain>
+      # No backup target inside Kept: the database and file volumes have the daily Longhorn backup.
+      - name: KEPT_UPGRADE_SNAPSHOT
+        value: "off"
+    resources:
+      requests: {cpu: 50m, memory: 256Mi}
+      limits: {memory: 512Mi}
+    securityContext:
+      allowPrivilegeEscalation: false
+      readOnlyRootFilesystem: true
+      capabilities: {drop: [ALL]}
+    volumeMounts:
+      - {name: kept-data, mountPath: /data}
+      - {name: kept-config, mountPath: /config}
+      - {name: kept-tmp, mountPath: /tmp}
+
+config:
+  TZ: Europe/Brussels
+  KEPT_ROLE: all
+  KEPT_PUBLIC_URL: https://kept.<secret:kv/data/shared/domains~domain>
+  KEPT_DATABASE_URL: {secretKeyRef: {name: kept-env, key: app-url}}
+  KEPT_AUTH_DATABASE_URL: {secretKeyRef: {name: kept-env, key: auth-url}}
+  KEPT_SYSTEM_DATABASE_URL: {secretKeyRef: {name: kept-env, key: system-url}}
+
+secrets:
+  - name: kept-env
+    secret_kv:
+      owner-url: postgres://kept_owner:<secret:kv/data/workload/apps/kept~db-owner>@kept-db-pg-rw:5432/kept
+      app-url: postgres://kept_app:<secret:kv/data/workload/apps/kept~db-app>@kept-db-pg-rw:5432/kept
+      auth-url: postgres://kept_auth:<secret:kv/data/workload/apps/kept~db-auth>@kept-db-pg-rw:5432/kept
+      system-url: postgres://kept_system:<secret:kv/data/workload/apps/kept~db-system>@kept-db-pg-rw:5432/kept
+
+podSecurityContext:
+  runAsUser: 10001
+  runAsGroup: 10001
+  runAsNonRoot: true
+  fsGroup: 10001
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+probes:
+  startup: {httpGet: {path: /readyz, port: http}, periodSeconds: 5, failureThreshold: 60}
+  readiness: {httpGet: {path: /readyz, port: http}, periodSeconds: 10, timeoutSeconds: 5}
+  liveness: {httpGet: {path: /healthz, port: http}, periodSeconds: 30, timeoutSeconds: 5}
+
+avoidSlowNodes: true
+
+# Upstream measured a peak near 610Mi (backup while uploading photos).
+resources:
+  requests:
+    cpu: 20m
+    memory: 320Mi
+  limits:
+    memory: 1Gi
+
+ingress_internal_secure:
+  host: kept.<secret:kv/data/shared/domains~domain>
+homepage:
+  group: Tools
+  icon: mdi-package-variant-closed
+  description: Household inventory
+
+storage:
+  - nameSuffix: data # photos, receipts, manuals
+    mountPath: /data
+    size: 10Gi
+    type: longhorn
+  - nameSuffix: config # generated encryption keys
+    mountPath: /config
+    size: 1Gi
+    type: longhorn
+  - nameSuffix: tmp
+    mountPath: /tmp
+    type: emptyDir
