@@ -18,7 +18,7 @@ gha-runner-scale-set:
 
   # Scale to zero when idle; cluster RAM is tight (smallest worker ~6Gi), so keep the cap low.
   minRunners: 0
-  maxRunners: 3
+  maxRunners: 2
 
   # dind sidecar gives workflows a working `docker` (build/compose/service containers).
   containerMode:
