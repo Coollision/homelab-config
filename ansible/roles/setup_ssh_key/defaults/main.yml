@@ -5,4 +5,4 @@ setup_ssh_key_exclusive: false
 # Optional extra authorized_keys lines (full lines, options allowed). Set in the private inventory, never in git:
 # ssh_extra_keys:
 #   - 'from="<lan-cidr>,<pod-cidr>" ssh-ed25519 AAAA...replace-me service-key'
-# Keys to remove again (rotation): -e '{"ssh_revoke_keys": ["ssh-ed25519 AAAA..."]}'. See scripts/rotate-claude-ssh-key.sh.
+# Keys to remove again (rotation): -e '{"ssh_revoke_keys": ["ssh-ed25519 AAAA..."]}'.

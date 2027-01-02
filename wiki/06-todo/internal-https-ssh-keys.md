@@ -41,8 +41,8 @@ The service zone itself **stays**: node records, `k3s.<service-zone>` and the `i
 ## Part 2: personal SSH keys in Vaultwarden {#ssh-keys}
 
 Vaultwarden holds the private keys, the Bitwarden **desktop** app is the SSH agent, and Ansible keeps distributing the
-public keys. This is only for the owner's own keys: Claude's key stays in Vault
-(`scripts/rotate-claude-ssh-key.sh`).
+public keys. This is only for the owner's own keys: Claude uses short-lived certificates
+([Vault](../01-platform/secrets-vault.md#ssh-ca)).
 
 - [ ] **Break-glass key first:** passphrase-protected, stored offline, public half in `ssh_extra_keys`. Vaultwarden runs
       on the cluster these nodes host, so it must never be the only way in.

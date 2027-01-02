@@ -13,7 +13,7 @@
   (managed settings, `runner-start.sh`, `session-wrapper.sh`, `memory-save.sh`, `post-session`, `rescue-restore.sh`),
   `04-networkpolicy.yaml`, `05-orchestrator.yaml` (the `spawn-runner` hook with the Job spec, and the orchestrator
   Deployment), `06-ha-config.yaml`, `README.md`. The image is on `master` in `images/claude-session/`; the laptop
-  scripts are `scripts/claude-context-sync.sh` and `scripts/rotate-claude-ssh-key.sh`.
+  script is `scripts/claude-context-sync.sh`.
 - **Branch.** Merge `master` into `tests` first (a merge, never a force-push), work on `tests`, push with a plain
   `git push`. Changes to `master` (image, scripts, skills, wiki, `applications/`) are separate commits there.
 - **Deploy.** The ArgoCD app `claude-self-hosted` has auto-sync off. After a push the **owner** syncs
@@ -292,16 +292,15 @@ pod requests 150m; the Vault read shows up in the audit log.
 
 Built and tested on 2027-01-02. Testing after every step replaced the one-week waiting periods, at the owner's request.
 
-- [ ] **3.1 SSH certificates for sessions.** Live on the four nodes and both servers at the remote site. How it works:
+- [x] **3.1 SSH certificates for sessions.** Live on the four nodes and both servers at the remote site. How it works:
   [Vault](../01-platform/secrets-vault.md#ssh-ca), role `ansible/roles/ssh_claude_ca`, playbook `setup-ssh-ca.yml`.
   - Settled: a `claude-session` principal on the existing user (node work needs sudo), 8 hours, source address checked by
     the machine. The remote site sees home traffic as an address of the site link's VPN that changes on a reconnect,
     so its rule allows the VPN range.
   - Every change arms a restore timer first. Tested in containers (SSH stopped, broken config, reboot, failed login,
     another admin's invalid file, failed removal) and once for real on a worker.
-  - **Still to do:** remove the old static key from the six machines (sessions started before 2027-01-02 11:00 lose SSH
-    until they restart), take its lookup out of the private `group_vars`, delete `scripts/rotate-claude-ssh-key.sh` and the
-    strip step in `scripts/claude-context-sync.sh`. The copy in `kv/claude-session/ssh` stays until the owner deletes it.
+  - The old static key is off all six machines (backup next to each `authorized_keys`), and its rotation script is gone.
+    The unused copy in `kv/claude-session/ssh` stays until the owner deletes it.
 - [ ] **3.2 HTTPS route for Vault.** The HTTPS address works for the web page, the CLI and the MCP helpers, and the laptop
   uses it in all four places. **Still to do:** remove the HTTP route, without a redirect, once every Claude session and
   shell on the laptop that was open before 2027-01-02 is restarted.

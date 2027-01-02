@@ -3,7 +3,7 @@
 # project-local skills as this machine (the session wrapper unpacks them at session start).
 #   kv/claude-session/memory  <- auto-memory of this project   (MEMORY.md + topic files)
 #   kv/claude-session/skills  <- git-ignored project skills     (.claude/skills/<name>/)
-#   kv/claude-session/ansible-inventory <- private ansible/inventory (without the Vault lookup for the Claude SSH key)
+#   kv/claude-session/ansible-inventory <- private ansible/inventory
 # One-way (local -> Vault). Re-run after memory or those skills change. Needs the vault CLI and a login.
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -66,15 +66,9 @@ for d in .claude/skills/*/; do
 done
 if [ "${#ignored[@]}" -gt 0 ]; then tar -C .claude/skills -czf "$tmp/skills.tgz" "${ignored[@]}"; else : > "$tmp/skills.tgz"; fi
 
-# private ansible inventory, so a session can run the playbooks (the pod has no vault CLI: drop the lookup block)
+# private ansible inventory, so a session can run the playbooks
 if [ -d ansible/inventory ]; then
   cp -R ansible/inventory "$tmp/inventory"
-  python3 - "$tmp/inventory/group_vars/nodes.yml" <<'PY'
-import re,sys
-p=sys.argv[1]; t=open(p).read()
-t=re.sub(r'\n# Dedicated Claude session key.*\Z','\n',t,flags=re.S)
-open(p,'w').write(t)
-PY
   tar -C "$tmp" -czf "$tmp/inventory.tgz" inventory
 fi
 
