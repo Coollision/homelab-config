@@ -306,10 +306,12 @@ Built and tested on 2027-01-02. Testing after every step replaced the one-week w
   shell on the laptop that was open before 2027-01-02 is restarted.
 - [x] **3.3 NetworkPolicy for Vault.** Live, see [Vault](../01-platform/secrets-vault.md#network-policy). Three of four
   brand-new pods were refused on their very first call, so the session scripts retry the Vault login.
-- [ ] **3.4 Owner's own keys** *(owner at the keyboard)*. In this order: an emergency key with a passphrase, stored offline,
-  on all machines; a certificate for Claude on the laptop (Vault role `laptop` exists); then a trial of the Bitwarden
-  desktop app as SSH agent with a throwaway key. Steps in [personal keys](internal-https-ssh-keys.md#ssh-keys). Use
-  "remember until lock" and timeout action "lock"; keep the current key valid, the agent can hang after sleep.
+- [ ] **3.4 Owner's own keys** *(owner at the keyboard)*. The emergency key is on all six machines and tested
+  (2027-01-02). It has no passphrase, by the owner's choice, so the private half belongs on an encrypted disk, with a second copy
+  off the laptop. Next: a certificate for Claude on the laptop (Vault role `laptop` exists), then a trial of the
+  Bitwarden desktop app as SSH agent with a throwaway key. Steps in
+  [personal keys](internal-https-ssh-keys.md#ssh-keys). Use "remember until lock" and timeout action "lock"; keep the
+  current key valid, the agent can hang after sleep.
 - [x] **3.5 Vault injector.** Switched off on 2027-01-02: no pod used it, and ArgoCD fills in the secrets at sync. Back
   on with `vault.injector.enabled: true` in `system/secrets/vault/values.yaml`.
 
