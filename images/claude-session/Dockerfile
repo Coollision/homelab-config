@@ -77,4 +77,6 @@ RUN set -eu; \
   npm cache clean --force; rm -rf /tmp/*
 
 ENV PATH=/opt/venv/bin:$PATH DISABLE_AUTOUPDATER=1
+# ha-mcp: service calls without first fetching a key from ha_get_skill_guide (same as workload/smarthome/ha-mcp)
+ENV STRICT_BPS_UNGATED_TOOLS=ha_call_service
 USER 1000

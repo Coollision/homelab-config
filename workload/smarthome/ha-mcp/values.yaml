@@ -36,6 +36,9 @@ config:
   # nothing; removed.)
   HA_MCP_CONFIG_DIR: /data
 
+  # Service calls work without first fetching a key from ha_get_skill_guide; the other gated tools keep that check.
+  STRICT_BPS_UNGATED_TOOLS: ha_call_service
+
   # HTTP listener binding (must match deployment.ports.web).
   MCP_PORT: "8086"
 
