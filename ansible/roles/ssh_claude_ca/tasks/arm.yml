@@ -1,0 +1,68 @@
+---
+- name: Create the backup directory
+  ansible.builtin.file:
+    path: /var/backups/claude-ca/sshd_config.d
+    state: directory
+    owner: root
+    group: root
+    mode: "0700"
+
+# The working state before this run, including this role's own earlier drop-in.
+- name: Save the current configuration
+  ansible.builtin.shell: |
+    set -eu
+    b=/var/backups/claude-ca
+    rm -f "$b/20-claude-ca.conf" "$b"/sshd_config.d/*
+    cp -p /etc/ssh/sshd_config "$b/sshd_config"
+    for f in /etc/ssh/sshd_config.d/*; do [ ! -f "$f" ] || cp -p "$f" "$b/sshd_config.d/"; done
+    [ ! -f "$b/sshd_config.d/20-claude-ca.conf" ] || mv "$b/sshd_config.d/20-claude-ca.conf" "$b/20-claude-ca.conf"
+  changed_when: false
+
+- name: Install the restore script
+  ansible.builtin.template:
+    src: claude-ca-revert.sh.j2
+    dest: /usr/local/sbin/claude-ca-revert
+    owner: root
+    group: root
+    mode: "0755"
+
+- name: Install the restore service
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/claude-ca-revert.service
+    content: |
+      [Unit]
+      Description=Undo the Claude SSH CA change and start SSH again
+      [Service]
+      Type=oneshot
+      ExecStart=/usr/local/sbin/claude-ca-revert
+    owner: root
+    group: root
+    mode: "0644"
+
+# A real, enabled unit instead of systemd-run: it also fires when the machine reboots in between.
+- name: Install the restore timer
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/claude-ca-revert.timer
+    content: |
+      [Unit]
+      Description=Undo the Claude SSH CA change unless cancelled
+      [Timer]
+      OnActiveSec={{ ssh_claude_ca_revert_after }}
+      AccuracySec=1s
+      [Install]
+      WantedBy=timers.target
+    owner: root
+    group: root
+    mode: "0644"
+
+- name: Start the restore timer
+  ansible.builtin.systemd_service:
+    name: claude-ca-revert.timer
+    state: restarted
+    enabled: true
+    daemon_reload: true
+  changed_when: false
+
+- name: Armed
+  ansible.builtin.set_fact:
+    ssh_claude_ca_armed: true

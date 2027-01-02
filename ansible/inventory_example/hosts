@@ -28,3 +28,7 @@ node-s ansible_host=node-s.example.internal
 [mini]
 node-gn ansible_host=node-gn.example.internal
 node-be ansible_host=node-be.example.internal
+
+# Machines at another site: outside the cluster groups, so cluster playbooks never touch them. setup-ssh-ca.yml does.
+[remote_servers]
+# server-r ansible_host=192.0.2.50

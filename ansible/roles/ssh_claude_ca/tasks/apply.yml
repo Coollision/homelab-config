@@ -1,0 +1,65 @@
+---
+- name: Check that drop-ins are read
+  ansible.builtin.command: grep -Eiq '^Include[[:space:]]+/etc/ssh/sshd_config\.d/\*\.conf' /etc/ssh/sshd_config
+  changed_when: false
+
+- name: Write the CA public key
+  ansible.builtin.copy:
+    dest: /etc/ssh/claude_ca.pub
+    content: "{{ ssh_claude_ca_public_key | trim }}\n"
+    owner: root
+    group: root
+    mode: "0644"
+  when: ssh_claude_ca_state == 'present'
+
+# sshd ignores a principals file that others can write to.
+- name: Create the principals directory
+  ansible.builtin.file:
+    path: /etc/ssh/auth_principals
+    state: directory
+    owner: root
+    group: root
+    mode: "0755"
+  when: ssh_claude_ca_state == 'present'
+
+- name: Write who may log in with a certificate, and from where
+  ansible.builtin.copy:
+    dest: "/etc/ssh/auth_principals/{{ ansible_user }}"
+    content: |
+      {% for p in ssh_claude_ca_principals %}
+      from="{{ p.from }}" {{ p.name }}
+      {% endfor %}
+    owner: root
+    group: root
+    mode: "0644"
+  when: ssh_claude_ca_state == 'present'
+
+# No RevokedKeys here: a missing or unreadable file would refuse key logins for every user.
+- name: Write the SSH server drop-in
+  ansible.builtin.copy:
+    dest: /etc/ssh/sshd_config.d/20-claude-ca.conf
+    content: |
+      # Managed by Ansible (role ssh_claude_ca). Adds certificate logins; authorized_keys is unaffected.
+      TrustedUserCAKeys /etc/ssh/claude_ca.pub
+      AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u
+    owner: root
+    group: root
+    mode: "0644"
+  register: ssh_claude_ca_dropin
+  when: ssh_claude_ca_state == 'present'
+
+- name: Remove the SSH server drop-in
+  ansible.builtin.file:
+    path: /etc/ssh/sshd_config.d/20-claude-ca.conf
+    state: absent
+  register: ssh_claude_ca_removed
+  when: ssh_claude_ca_state == 'absent'
+
+- name: Test the whole configuration
+  ansible.builtin.command: /usr/sbin/sshd -t
+  changed_when: false
+
+- name: Apply it  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl reload-or-restart ssh.service
+  when: ssh_claude_ca_dropin is changed or ssh_claude_ca_removed is changed
+  changed_when: true

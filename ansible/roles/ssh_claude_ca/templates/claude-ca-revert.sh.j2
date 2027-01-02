@@ -1,0 +1,46 @@
+#!/bin/sh
+# Managed by Ansible (role ssh_claude_ca). Puts the SSH server back as it was before the role ran and makes sure it runs.
+# Started by claude-ca-revert.timer unless the role cancels that after a fresh login; safe to run by hand, also twice.
+set -u
+log() { logger -t claude-ca-revert "$*"; echo "$*"; }
+backup=/var/backups/claude-ca
+conf=/etc/ssh/sshd_config.d
+active() { systemctl is-active --quiet ssh.service; }
+# Really answering, not only "active": read the banner over a new connection.
+answers() {
+  port=$(/usr/sbin/sshd -T 2>/dev/null | awk '$1=="port"{print $2; exit}')
+  timeout 5 bash -c "exec 3<>/dev/tcp/127.0.0.1/${port:-22} && head -c 4 <&3" 2>/dev/null | grep -q SSH-
+}
+
+rm -f "$conf/20-claude-ca.conf"
+[ ! -f "$backup/20-claude-ca.conf" ] || cp -p "$backup/20-claude-ca.conf" "$conf/20-claude-ca.conf"
+# sshd -t needs this directory, which is gone while the service is stopped.
+mkdir -p /run/sshd && chmod 0755 /run/sshd
+if ! /usr/sbin/sshd -t; then
+  log "config invalid, restoring the saved sshd_config"
+  rm -f "$conf/20-claude-ca.conf"
+  cp -p "$backup/sshd_config" /etc/ssh/sshd_config
+  cp -p "$backup"/sshd_config.d/* "$conf/" 2>/dev/null
+fi
+ok=0
+if /usr/sbin/sshd -t; then
+  # A healthy server only gets a reload, which refuses no connections.
+  if active && systemctl reload ssh.service && sleep 1 && active && answers; then
+    ok=1
+  else
+    systemctl reset-failed ssh.service 2>/dev/null
+    for _ in 1 2 3 4 5; do
+      # Open connections survive a restart (KillMode=process).
+      systemctl restart ssh.service && sleep 1 && active && answers && { ok=1; break; }
+      sleep 5
+    done
+  fi
+elif active; then
+  # Restarting now would take down a server that still runs on its old, good configuration.
+  log "config invalid even after the restore; leaving the running ssh alone, fix the config by hand"
+else
+  log "config invalid even after the restore and ssh is down"
+fi
+log "restore finished, ssh is $(systemctl is-active ssh.service)"
+systemctl disable --now claude-ca-revert.timer 2>/dev/null
+[ "$ok" = 1 ]

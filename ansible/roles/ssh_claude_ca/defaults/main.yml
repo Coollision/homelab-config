@@ -1,0 +1,12 @@
+---
+# Trust certificates signed by the Vault SSH CA (mount ssh-claude) next to authorized_keys, which keeps working as is.
+# present | absent (absent removes everything this role installs)
+ssh_claude_ca_state: present
+# Time until the restore timer undoes the change, unless a fresh login cancels it first.
+ssh_claude_ca_revert_after: 5min
+# false = leave the restore timer armed after a successful run (only to test the restore itself).
+ssh_claude_ca_disarm: true
+# Required, set in the private inventory (group_vars/all):
+# ssh_claude_ca_public_key: "ssh-ed25519 AAAA...replace-me"
+# ssh_claude_ca_principals:
+#   - {name: claude-session, from: "<node-cidr>,<pod-cidr>"}

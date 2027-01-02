@@ -1,0 +1,89 @@
+---
+- name: Check the settings
+  ansible.builtin.assert:
+    that:
+      - ssh_claude_ca_state in ['present', 'absent']
+      - ssh_claude_ca_state == 'absent' or (ssh_claude_ca_public_key | default('')) is match('^ssh-ed25519 AAAA')
+      - ssh_claude_ca_state == 'absent' or (ssh_claude_ca_principals | default([]) | length) > 0
+      - ssh_claude_ca_principals | default([]) | rejectattr('from', 'match', '^[0-9a-fA-F.:/,]+$') | list | length == 0
+    fail_msg: "Set ssh_claude_ca_public_key and ssh_claude_ca_principals (every entry with name and from) in the private inventory."
+    quiet: true
+
+# Before anything changes: a failure here must never reach the restore below.
+- name: Check that the current configuration is valid
+  ansible.builtin.command: /usr/sbin/sshd -t
+  become: true
+  changed_when: false
+
+- name: Read the current settings
+  ansible.builtin.command: /usr/sbin/sshd -T
+  become: true
+  register: ssh_claude_ca_before
+  changed_when: false
+
+# The first value wins in sshd, so this role would silently override another CA that is already in use.
+- name: Check that no other SSH CA is in use
+  ansible.builtin.assert:
+    that:
+      - ssh_claude_ca_before.stdout is search('(?m)^trustedusercakeys (none|/etc/ssh/claude_ca\\.pub)$')
+      - ssh_claude_ca_before.stdout is search('(?m)^authorizedprincipalsfile (none|/etc/ssh/auth_principals/%u)$')
+    fail_msg: "This machine already trusts another SSH CA; nothing was changed."
+    quiet: true
+
+- name: Not armed yet
+  ansible.builtin.set_fact:
+    ssh_claude_ca_armed: false
+
+- name: Change the SSH server with a restore timer armed
+  become: true
+  block:
+    - name: Arm the restore
+      ansible.builtin.import_tasks: arm.yml
+
+    - name: Apply
+      ansible.builtin.import_tasks: apply.yml
+
+    - name: Check that a new connection works
+      ansible.builtin.import_tasks: check.yml
+
+    - name: Cancel the restore timer
+      ansible.builtin.systemd_service:
+        name: claude-ca-revert.timer
+        state: stopped
+        enabled: false
+      when: ssh_claude_ca_disarm | bool
+
+    # A run that stalled past the timer must not report success.
+    - name: Read the settings once more
+      ansible.builtin.command: /usr/sbin/sshd -T
+      register: ssh_claude_ca_after
+      changed_when: false
+
+    - name: Check that the change is still in place
+      ansible.builtin.assert:
+        that:
+          - "('trustedusercakeys /etc/ssh/claude_ca.pub' in ssh_claude_ca_after.stdout) == (ssh_claude_ca_state == 'present')"
+        fail_msg: "The restore timer ran before this play finished; run it again."
+        quiet: true
+  rescue:
+    - name: Restore right away
+      ansible.builtin.command: /usr/local/sbin/claude-ca-revert
+      changed_when: true
+      when: ssh_claude_ca_armed | bool
+
+    - name: Stop here
+      ansible.builtin.fail:
+        msg: >-
+          The change failed on {{ inventory_hostname }} and was undone (if it had started).
+          First error: {{ ansible_failed_result.msg | default('see above') }}
+
+# Only after success: the restore needs these files to put a working state back.
+- name: Remove the files that are no longer used
+  become: true
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: absent
+  loop:
+    - /etc/ssh/claude_ca.pub
+    - "/etc/ssh/auth_principals/{{ ansible_user }}"
+  when: ssh_claude_ca_state == 'absent'

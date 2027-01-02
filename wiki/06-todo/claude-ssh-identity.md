@@ -2,8 +2,10 @@
 
 [← Back to Home](../Home.md) · Related: [Ansible](../00-setup/ansible.md) · [Bootstrap](../00-setup/bootstrap.md) · [Claude agent gateway and remote sessions](claude-agent-gateway.md)
 
-> **Status (2026-12-22): idea only, nothing built.** Today Claude logs in to the nodes with the owner's personal SSH
-> key, loaded through the local environment. That is no bigger a gap than the owner's own access, but it has no
+> **Status (2027-01-02): node side written, not the whole design.** The Ansible role `ssh_claude_ca`
+> ([Ansible](../00-setup/ansible.md)) adds CA trust and principals for the **existing** Ansible user, not the separate
+> user without sudo proposed below. The rest of this page is the design as of 2026-12-22, written while Claude logged in to the nodes with the owner's
+> personal SSH key, loaded through the local environment. That is no bigger a gap than the owner's own access, but it has no
 > separate identity: nothing in the node logs says "this was Claude", the key cannot be revoked without touching the
 > owner's access, and it never expires. This page works out a dedicated, short-lived identity that Vault issues and
 > that the default node setup trusts from the first boot.

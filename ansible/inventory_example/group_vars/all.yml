@@ -1,0 +1,6 @@
+---
+# Role ssh_claude_ca (playbooks/setup-ssh-ca.yml). Public half: vault read -field=public_key ssh-claude/config/ca
+ssh_claude_ca_public_key: "ssh-ed25519 AAAA...replace-me"
+# Who may log in with a certificate, and from where. The machine checks the source address on every login.
+ssh_claude_ca_principals:
+  - {name: claude-session, from: "192.0.2.0/24,198.51.100.0/24"}

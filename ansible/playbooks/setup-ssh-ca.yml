@@ -1,0 +1,10 @@
+---
+# Lets the machines accept the short-lived Claude certificates signed by Vault (ssh-claude). One host at a time, with an
+# automatic restore if a fresh login fails. Undo: -e ssh_claude_ca_state=absent. First run: --limit <one worker>.
+- name: Trust the Claude SSH CA
+  hosts: nodes:remote_servers
+  gather_facts: false
+  serial: 1
+  any_errors_fatal: true
+  roles:
+    - ssh_claude_ca

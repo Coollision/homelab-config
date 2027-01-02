@@ -1,0 +1,45 @@
+---
+- name: Wait for the SSH service  # noqa: command-instead-of-module
+  ansible.builtin.command: systemctl is-active ssh.service
+  register: ssh_claude_ca_active
+  until: ssh_claude_ca_active.rc == 0
+  retries: 5
+  delay: 2
+  changed_when: false
+
+- name: Read the effective settings
+  ansible.builtin.command: /usr/sbin/sshd -T
+  register: ssh_claude_ca_effective
+  changed_when: false
+
+- name: Check the effective settings
+  ansible.builtin.assert:
+    that:
+      - "'pubkeyauthentication yes' in ssh_claude_ca_effective.stdout"
+      - "('trustedusercakeys /etc/ssh/claude_ca.pub' in ssh_claude_ca_effective.stdout) == (ssh_claude_ca_state == 'present')"
+    quiet: true
+
+# A new TCP connection from the machine that runs Ansible, never the connection Ansible already has open.
+- name: Log in again over a fresh connection
+  ansible.builtin.command:
+    argv:
+      - ssh
+      - -o
+      - ControlMaster=no
+      - -o
+      - ControlPath=none
+      - -o
+      - BatchMode=yes
+      - -o
+      - ConnectTimeout=10
+      - -p
+      - "{{ ansible_port | default(22) }}"
+      - "{{ ansible_user }}@{{ ansible_host | default(inventory_hostname) }}"
+      - sudo -n true
+  delegate_to: localhost
+  become: false
+  register: ssh_claude_ca_login
+  until: ssh_claude_ca_login.rc == 0
+  retries: 3
+  delay: 3
+  changed_when: false
