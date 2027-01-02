@@ -1,0 +1,17 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+# The chart always ships the CRDs of Traefik Hub (a paid product, not used here). Each CRD costs the API server
+# memory even without objects. Same file in traefik and cloudflare-tunnel: both render them, so both must drop them.
+patches:
+  - target:
+      group: apiextensions.k8s.io
+      version: v1
+      kind: CustomResourceDefinition
+      name: .*\.hub\.traefik\.io
+    patch: |-
+      $patch: delete
+      apiVersion: apiextensions.k8s.io/v1
+      kind: CustomResourceDefinition
+      metadata:
+        name: hub
