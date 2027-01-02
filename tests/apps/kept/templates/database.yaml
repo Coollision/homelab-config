@@ -40,6 +40,8 @@ spec:
         name: pgrole-kept-owner
       postInitSQL:
         - CREATE ROLE kept_app LOGIN
+        - CREATE ROLE kept_auth LOGIN
+        - CREATE ROLE kept_system LOGIN
         - ALTER ROLE kept_app SET statement_timeout = '15s'
         - ALTER ROLE kept_app SET idle_in_transaction_session_timeout = '30s'
       postInitApplicationSQL:
@@ -47,6 +49,8 @@ spec:
         - CREATE EXTENSION IF NOT EXISTS unaccent WITH SCHEMA public
         - CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public
         - ALTER SCHEMA public OWNER TO kept_owner
+        # CNPG takes CONNECT away from PUBLIC.
+        - GRANT CONNECT ON DATABASE kept TO kept_app, kept_auth, kept_system
   managed:
     roles:
 {{- range list "app" "auth" "system" }}
