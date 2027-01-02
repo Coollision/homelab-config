@@ -310,7 +310,8 @@ Built and tested on 2027-01-02. Testing after every step replaced the one-week w
   on all machines; a certificate for Claude on the laptop (Vault role `laptop` exists); then a trial of the Bitwarden
   desktop app as SSH agent with a throwaway key. Steps in [personal keys](internal-https-ssh-keys.md#ssh-keys). Use
   "remember until lock" and timeout action "lock"; keep the current key valid, the agent can hang after sleep.
-- [ ] **3.5 Vault injector.** No pod uses it. Waiting for the owner's OK to set `injector.enabled: false`.
+- [x] **3.5 Vault injector.** Switched off on 2027-01-02: no pod used it, and ArgoCD fills in the secrets at sync. Back
+  on with `vault.injector.enabled: true` in `system/secrets/vault/values.yaml`.
 
 ## Prepared, not applied {#prepared}
 
