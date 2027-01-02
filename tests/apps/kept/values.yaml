@@ -1,6 +1,6 @@
 # Kept (https://github.com/keptinventory/kept): household inventory, boxes with QR labels, warranties, maintenance.
 # Trial from the `tests` branch, built to be promoted to workload/apps/kept as is (same namespace, so the data stays).
-# It has no "auth off" switch; a sign-in over https lasts 30 days and renews with use. Internal only.
+# It has no "auth off" switch; a sign-in over https lasts 30 days and renews with use.
 # Secrets: Vault kv/workload/apps/kept. The encryption keys are generated on first boot into the /config volume.
 deployment:
   image:
@@ -78,6 +78,13 @@ resources:
 
 ingress_internal_secure:
   host: kept.<secret:kv/data/shared/domains~domain>
+# Public: only what an AI connector (claude.ai calls from its own servers) needs for MCP and OAuth. The app and its
+# sign-in page stay home only, so a connector is approved from home. Do not widen without deciding that.
+ingress_external_secure:
+  host: kept.<secret:kv/data/shared/domains~domain>
+  additionalRules: >-
+    (Path(`/mcp`) || PathPrefix(`/.well-known/oauth-`) || PathPrefix(`/api/v1/auth/.well-known/`)
+    || Path(`/api/v1/auth/oauth2/token`) || Path(`/api/v1/auth/oauth2/revoke`) || Path(`/api/v1/auth/jwks`))
 homepage:
   group: Tools
   icon: mdi-package-variant-closed
