@@ -27,7 +27,10 @@
 - [ ] **BLE proxies + Bermuda**: room-level presence from Bluetooth.
 - [ ] **Paperless-ngx**: document scanning and archive.
 - [ ] **ntfy**: self-hosted push notifications for alerts and automations.
-- [ ] **Homebox**: inventory of household items.
+- [ ] **Household inventory: Kept trial** (2027-01-02): [Kept](https://github.com/keptinventory/kept) runs from the
+      `tests` branch (`tests/apps/kept`, internal only, secrets in Vault `kv/workload/apps/kept`). It was picked over
+      Homebox for recurring maintenance. Open: fork and add a Dutch translation (ask upstream before a pull request),
+      then run that build; decide on promotion to `workload/apps/kept` (same namespace, so the data stays).
 - [ ] **HA event flight recorder**: keep a short rolling log of events around an incident for later replay.
 - [ ] **CrowdSec + Traefik bouncer**: behaviour-based blocking of abusive IPs on the public entrypoints. Traefik is
       the only ingress and already runs a Yaegi plugin (Sablier), so the bouncer fits as a second plugin middleware
