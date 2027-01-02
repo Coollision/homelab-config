@@ -290,30 +290,28 @@ pod requests 150m; the Vault read shows up in the audit log.
 
 ## Phase 3: wider impact {#phase-3}
 
-- [ ] **3.1 SSH certificates for sessions** *(main + owner; start with `/grill-me`)*. Decided: option A in
-  [Claude SSH identity](claude-ssh-identity.md): a throwaway key per session, signed by a Vault SSH CA for the
-  session's lifetime, no stored private key. To settle in the design round:
-  - Sessions need `sudo` on the nodes for admin work, and the node user has passwordless sudo. The older page proposes
-    a separate user without sudo: decide between that and a `claude-session` principal on the existing user.
-  - Fit it with the owner's own key clean-up ([personal keys in Bitwarden](internal-https-ssh-keys.md#ssh-keys)): one
-    picture of who trusts what (Bitwarden agent for personal keys, Vault CA for Claude, one break-glass key).
-  - Include **the two servers at the remote site**: CA trust there, and an egress rule so session pods reach them
-    over the site-to-site link (today the policy only allows SSH to the node and home networks).
-  - Hosts that only take a password (NAS, gateway) are not covered: keep their passwords in Vault, fetched on demand.
-  - Roll out per node with the owner's key as the way back in; `scripts/rotate-claude-ssh-key.sh` and the static key
-    in `kv/claude-session/ssh` go away afterwards. The private inventory copy for sessions holds become passwords:
-    check whether sessions still need them.
-- [ ] **3.2 HTTPS route for Vault** *(Sonnet, then owner switches `VAULT_ADDR`)*. As written in
-  [Internal HTTPS](internal-https-ssh-keys.md#https): the `websecure` route is in
-  `system/secrets/vault/templates/ingress-route.yaml`; still to do: switch the laptop, remove the HTTP route when
-  nothing uses it.
-- [ ] **3.3 NetworkPolicy on namespace `secrets`** *(main + owner)*. Today any pod whose own egress allows it can
-  reach Vault.
-  - **First** list the real callers from a week of the audit log (1.4, source addresses): expected are the ArgoCD
-    repo server (lovely plugin), the session pods, the internal Traefik, and the API server calling the injector
-    webhook (host network, so an `ipBlock` on the node network).
-  - Then write the policy for those callers only, apply it, and verify an ArgoCD render, a session start and the
-    Vault UI at once. A missed caller stops all syncs, so have the delete command ready.
+Built and tested on 2027-01-02. Testing after every step replaced the one-week waiting periods, at the owner's request.
+
+- [ ] **3.1 SSH certificates for sessions.** Live on the four nodes and both servers at the remote site. How it works:
+  [Vault](../01-platform/secrets-vault.md#ssh-ca), role `ansible/roles/ssh_claude_ca`, playbook `setup-ssh-ca.yml`.
+  - Settled: a `claude-session` principal on the existing user (node work needs sudo), 8 hours, source address checked by
+    the machine. The remote site sees home traffic as an address of the site link's VPN that changes on a reconnect,
+    so its rule allows the VPN range.
+  - Every change arms a restore timer first. Tested in containers (SSH stopped, broken config, reboot, failed login,
+    another admin's invalid file, failed removal) and once for real on a worker.
+  - **Still to do:** remove the old static key from the six machines (sessions started before 2027-01-02 11:00 lose SSH
+    until they restart), take its lookup out of the private `group_vars`, delete `scripts/rotate-claude-ssh-key.sh` and the
+    strip step in `scripts/claude-context-sync.sh`. The copy in `kv/claude-session/ssh` stays until the owner deletes it.
+- [ ] **3.2 HTTPS route for Vault.** The HTTPS address works for the web page, the CLI and the MCP helpers, and the laptop
+  uses it in all four places. **Still to do:** remove the HTTP route, without a redirect, once every Claude session and
+  shell on the laptop that was open before 2027-01-02 is restarted.
+- [x] **3.3 NetworkPolicy for Vault.** Live, see [Vault](../01-platform/secrets-vault.md#network-policy). Three of four
+  brand-new pods were refused on their very first call, so the session scripts retry the Vault login.
+- [ ] **3.4 Owner's own keys** *(owner at the keyboard)*. In this order: an emergency key with a passphrase, stored offline,
+  on all machines; a certificate for Claude on the laptop (Vault role `laptop` exists); then a trial of the Bitwarden
+  desktop app as SSH agent with a throwaway key. Steps in [personal keys](internal-https-ssh-keys.md#ssh-keys). Use
+  "remember until lock" and timeout action "lock"; keep the current key valid, the agent can hang after sleep.
+- [ ] **3.5 Vault injector.** No pod uses it. Waiting for the owner's OK to set `injector.enabled: false`.
 
 ## Prepared, not applied {#prepared}
 
