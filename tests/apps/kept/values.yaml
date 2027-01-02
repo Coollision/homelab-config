@@ -4,15 +4,16 @@
 # Secrets: Vault kv/workload/apps/kept. The encryption keys are generated on first boot into the /config volume.
 deployment:
   image:
-    repository: ghcr.io/keptinventory/kept
-    tag: 1.14.18
+    # Fork build: upstream 1.14.18 plus Dutch (branch claude/dutch-nl-build). amd64 only.
+    repository: ghcr.io/coollision/kept
+    tag: 1.14.18-nl.3
   ports:
     http: 8080
 
 # Migrations run with the owner login, before the server starts (upstream uses a Job for the same command).
 initContainers:
   - name: migrate
-    image: ghcr.io/keptinventory/kept:1.14.18 # keep equal to deployment.image.tag
+    image: ghcr.io/coollision/kept:1.14.18-nl.3 # keep equal to deployment.image.tag
     command: [kept, migrate]
     env:
       - name: KEPT_OWNER_DATABASE_URL
@@ -67,6 +68,12 @@ probes:
   liveness: {httpGet: {path: /healthz, port: http}, periodSeconds: 30, timeoutSeconds: 5}
 
 avoidSlowNodes: true
+# The fork image is built for amd64 only.
+affinity:
+  node:
+    required:
+      - matchExpressions:
+          - {key: kubernetes.io/arch, operator: In, values: [amd64]}
 
 # Upstream measured a peak near 610Mi (backup while uploading photos).
 resources:
