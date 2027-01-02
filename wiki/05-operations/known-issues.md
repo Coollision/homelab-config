@@ -72,6 +72,17 @@ annotation doesn't reliably invalidate that cache.
 This pattern showed up repeatedly during the Sablier scale-to-zero rollout too — after
 almost every push, expect to need a repo-server bounce before the change actually lands.
 
+### Adding kustomize to a Helm app breaks long `<secret:...>` placeholders {#kustomize-wraps-secret-placeholders}
+
+**Symptom:** after adding a `kustomization.yaml`, the sync fails on a Secret with `illegal base64 data at input byte 0`.
+The live Secret keeps its old value.
+
+**Root cause:** kustomize wraps long lines at a space. In `<secret:kv/...~key | base64>` that puts `| base64>` on a second
+line, and argocd-vault-replacer only replaces placeholders that sit on one line.
+
+**Fix:** no spaces inside the placeholder (`~key|base64>`). `helm template` and a YAML comparison do not show it; check the raw
+kustomize output with `grep -nE '<secret:[^>]*$'`, which must find nothing.
+
 ### Moving a workload between namespaces {#moving-a-workload-between-namespaces}
 
 **The non-obvious fact:** because an Application's identity is just its directory's
@@ -109,6 +120,22 @@ into it or make changes based on what you see there. This has genuinely caused w
 investigation time against the wrong instance in this environment before.
 
 ---
+
+### One pod can take the control plane down {#control-plane-memory-starvation}
+
+**Symptom (2027-01-02):** the API times out, load on the control-plane node around 200, memory pressure (PSI) 99%, while
+SSH still works. Apps using Postgres on that node fail afterwards.
+
+**Root cause:** a parallel type check in a scratch pod (5Gi limit) filled the node. The pod stayed just under its limit, so it
+was not OOM-killed, and the kubelet did not evict it in time. Only 300Mi is reserved for K3s and the system, while the
+K3s server uses 2 to 3 GB ([K3s memory](../01-platform/k3s-memory.md)). Reads on a Longhorn volume then failed, its
+filesystem went read-only and Postgres stopped.
+
+**Fix:** over SSH, stop the processes of the pod (`ps --sort=-rss`, and `/proc/<pid>/cgroup` for the pod). K3s recovers by
+itself. Then check for volumes that went read-only: a CNPG cluster can still report healthy. If a pod keeps failing with
+`globalmount ... input/output error`, take a Longhorn snapshot and delete the pod so the volume is mounted again. If the
+engine then fails on that node with `tgtadm: can't find the logical unit`, a stale iSCSI target is left there: cordon the
+node until the pod is Ready on another one. Prevention is open, see [k3s tuning](../06-todo/k3s-tuning.md#control-plane-memory).
 
 ## Storage
 

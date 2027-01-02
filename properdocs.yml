@@ -23,6 +23,7 @@ nav:
       - 01-platform/cert-push.md
       - 01-platform/observability.md
       - 01-platform/cluster-housekeeping.md
+      - 01-platform/k3s-memory.md
       - 01-platform/registry-mirror.md
       - 01-platform/power-nut.md
       - 01-platform/iptv.md

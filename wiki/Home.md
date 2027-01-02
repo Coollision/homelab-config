@@ -45,6 +45,7 @@ The infrastructure layer every workload depends on — all under `system/`.
 | [Databases](01-platform/databases.md) | CloudNativePG, and the shared-Postgres pattern used everywhere |
 | [Observability](01-platform/observability.md) | kube-prometheus-stack, Loki/Alloy, SNMP, dashboards |
 | [Cluster housekeeping](01-platform/cluster-housekeeping.md) | Keel, Reloader, Sablier scale-to-zero, NFD/descheduler |
+| [K3s memory](01-platform/k3s-memory.md) | What the control plane uses, `GOGC`, removed CRDs, how to measure |
 | [Registry mirror](01-platform/registry-mirror.md) | Zot on the NAS: pull-through cache for every registry, logins, retention |
 | [DNS](01-platform/dns.md) | Split-horizon design, Technitium cluster, Cloudflare view, enforcement, audit gaps |
 | [Certificates](01-platform/certificates.md) | cert-manager + the Cloudflare DNS-01 wildcard cert |

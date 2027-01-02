@@ -54,3 +54,15 @@ as a node problem. Raising the alert threshold was rejected: it would hide this 
       plus a node rule that also requires `MemAvailable < 10 %`; needs a live backtest first.
 - [x] Re-check around 2026-11-22 that the alert stays quiet. Done 2026-11-22: only `Watchdog` firing, no major-fault alert in the last 13 days, flaresolverr ~424Mi of 1Gi.
 - [x] Side finding: `node_exporter` returned two series for the same node. Gone by 2026-11-09 (4 series, one per node, all up).
+
+## 5. Protect the control plane against memory starvation {#control-plane-memory}
+
+Follow-up of the [2027-01-02 outage](../05-operations/known-issues.md#control-plane-memory-starvation). K3s itself was
+already trimmed, see [K3s memory](../01-platform/k3s-memory.md).
+
+- [ ] Reserve what K3s really uses: `k3s_kube_reserved` / `k3s_system_reserved` (now 300Mi together, about 3Gi needed on the
+      control plane) and a higher `memory.available` eviction threshold. Check the sum of pod requests first.
+- [ ] Keep scratch pods off the control-plane node.
+- [ ] Re-check K3s memory around 2027-01-09, after a week with `GOGC=50`.
+- [ ] Move `whisper-cpp` (about 1 GB) to the other mini PC, if its GPU has room.
+- [ ] Turn off the Loki chunks and results caches (about 290 MB together).

@@ -9,6 +9,9 @@ Type=notify
 ExecStartPre=-/sbin/modprobe br_netfilter
 ExecStartPre=-/sbin/modprobe overlay
 ExecStart={{ k3s_server_location | default('/usr/local/bin/k3s') }} server -d /var/lib/rancher/k3s
+# Go garbage collection at 50% heap growth instead of 100%: about 350 MB less memory for 0.04 core
+# (wiki/01-platform/k3s-memory.md). Applies to the server only, agents are small.
+Environment=GOGC={{ k3s_server_gogc | default(50) }}
 KillMode=process
 Delegate=yes
 # Having non-zero Limit*s causes performance problems due to accounting overhead
