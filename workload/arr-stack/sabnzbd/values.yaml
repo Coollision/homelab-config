@@ -6,7 +6,7 @@ fullnameOverride: sabnzbd
 statefulset:
   image:
     repository: linuxserver/sabnzbd
-    tag: 5.2.0
+    tag: 5.2.1
   ports:
     web: 8080
 
