@@ -21,14 +21,14 @@ Active apps that only have a plain-HTTP route on the service zone:
 | App | Where to change it |
 |---|---|
 | Tautulli | `workload/arr-stack/tautulli/values.yaml`: add `ingress_internal_secure` (shared-lib) |
-| Vault | own template, `system/secrets/vault/templates/ingress-route.yaml` |
+| Vault (HTTPS route added, HTTP route still there) | own template, `system/secrets/vault/templates/ingress-route.yaml` |
 | Grafana, Prometheus, Alertmanager | own templates in `system/monitoring/monitoring/templates/ingresses/`, plus `externalUrl` / `root_url` in `values.yaml` |
 | Traefik dashboard | `ingressRoute.dashboard` in `system/kube-system/traefik/values.yaml` |
 
 - [ ] Tautulli first: smallest change, low risk.
-- [ ] Vault next: tokens and secrets now cross the LAN unencrypted when the UI or CLI uses this route. Add the HTTPS
-      route, switch `VAULT_ADDR` on the laptop, then drop the HTTP route. ArgoCD uses the in-cluster address and is not
-      affected.
+- [ ] Vault next: tokens and secrets cross the LAN unencrypted when the UI or CLI uses the HTTP route. The HTTPS
+      route (`vault.<domain>`) is in the chart: check that it works, switch `VAULT_ADDR` on the laptop, then drop the
+      HTTP route. ArgoCD uses the in-cluster address and is not affected.
 - [ ] Grafana, Prometheus and Alertmanager: change route and external URL together, otherwise alert links break.
 - [ ] Traefik dashboard.
 - [ ] Update the links in `workload/apps/homepage/values.yaml`.

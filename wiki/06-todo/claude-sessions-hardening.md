@@ -304,8 +304,9 @@ pod requests 150m; the Vault read shows up in the audit log.
     in `kv/claude-session/ssh` go away afterwards. The private inventory copy for sessions holds become passwords:
     check whether sessions still need them.
 - [ ] **3.2 HTTPS route for Vault** *(Sonnet, then owner switches `VAULT_ADDR`)*. As written in
-  [Internal HTTPS](internal-https-ssh-keys.md#https): add the `websecure` route in
-  `system/secrets/vault/templates/ingress-route.yaml`, switch the laptop, remove the HTTP route when nothing uses it.
+  [Internal HTTPS](internal-https-ssh-keys.md#https): the `websecure` route is in
+  `system/secrets/vault/templates/ingress-route.yaml`; still to do: switch the laptop, remove the HTTP route when
+  nothing uses it.
 - [ ] **3.3 NetworkPolicy on namespace `secrets`** *(main + owner)*. Today any pod whose own egress allows it can
   reach Vault.
   - **First** list the real callers from a week of the audit log (1.4, source addresses): expected are the ArgoCD
