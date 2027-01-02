@@ -9,7 +9,7 @@ claude.ai/code (phone) ──► Anthropic queue ──► orchestrator (ns clau
                                                    │ spawn-runner hook: account allowlist, max 10 pods
                                                    ▼
                               Job + single-use work order (ns claude-runners, one pod per session, fresh disk)
-                                 session wrapper ─► Vault (Kubernetes auth, 15 min token) ─► env, ssh key, memory, skills
+                                 session wrapper ─► Vault (Kubernetes auth, 15 min token) ─► env, ssh cert, memory, skills
 ```
 
 Single user: the hook refuses every account that is not in `claude-allowed-accounts`, and the session wrapper checks
@@ -58,8 +58,10 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
 - Sessions are cluster-admin, can `kubectl exec`, restart pods and run `argocd --core`. The goal is fixing problems from
   the road. The boundary is the account gate and the network policy, not RBAC or Vault.
 - Credentials come from Vault `kv/claude-session/*` through a 15 minute Kubernetes-auth token that the wrapper revokes
-  after loading: `env` (key names only, see below), `ssh` (dedicated key), `memory`, `skills`, `ansible-inventory`,
+  after loading: `env` (key names only, see below), `memory`, `skills`, `ansible-inventory`,
   `identifier-patterns`.
+- SSH: every pod makes its own key and Vault signs it for 8 hours (`ssh-claude/sign/session`). No private key is stored;
+  the session id is the key id in the SSH log of the machine.
 - No API key is in a session's environment. `with-secret NAME -- command` fetches one key of `claude-session/env` for one
   command (15 minute cache, `0600`); `git`, `gh` and `ha-mcp` use it by themselves. The n8n token sits in the MCP config
   file. Hooks refuse the usual commands that would print a secret; that stops accidents, not intent.
@@ -102,8 +104,25 @@ sessions reach SSH on the home network and HTTPS on the one host there that serv
    path "kv/data/claude-session/state/*"          { capabilities = ["create", "read", "update"] }
    path "kv/data/workload/*"                      { capabilities = ["create", "read"] }
    path "kv/data/system/*"                        { capabilities = ["create", "read"] }
+   path "ssh-claude/sign/session"                 { capabilities = ["update"] }
    EOF
    ```
+
+   SSH certificates: the signing engine and its role. Disabling the engine destroys the CA key, and every machine then
+   needs a new public half.
+
+   ```sh
+   vault secrets enable -path=ssh-claude ssh
+   vault write ssh-claude/config/ca generate_signing_key=true key_type=ed25519
+   vault write ssh-claude/roles/session - <<'EOF'
+   {"key_type":"ca","allow_user_certificates":true,"allow_host_certificates":false,
+    "allowed_users":"claude-session","default_user":"claude-session",
+    "allowed_extensions":"permit-pty","default_extensions":{"permit-pty":""},
+    "allowed_critical_options":"source-address","allow_user_key_ids":true,"ttl":"8h","max_ttl":"8h"}
+   EOF
+   ```
+
+   The machines trust it through `ansible/playbooks/setup-ssh-ca.yml` (on `master`).
 
 5. Copy the scan patterns (repeat after they change):
    `vault kv get -mount=kv -field=patterns shared/identifier-patterns | vault kv put -mount=kv claude-session/identifier-patterns patterns=-`
