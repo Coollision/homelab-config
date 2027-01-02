@@ -293,7 +293,7 @@ configMaps:
                   key: "{{HOMEPAGE_VAR_UNIFI_KEY}}"
             - Vault:
                 icon: vault
-                href: http://vault.<secret:kv/data/shared/domains~local>
+                href: https://vault.<secret:kv/data/shared/domains~domain>
             - Traefik:
                 icon: traefik
                 href: http://traefik.<secret:kv/data/shared/domains~local>/dashboard/

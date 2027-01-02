@@ -20,6 +20,6 @@ Order of checks (stop at the first root cause):
 4. **Synced but old values live?** The lovely-plugin manifest cache can survive `refresh=hard`; compare `kubectl get <kind> <name> -o yaml` to the local render. Suggested remedy: restart repo-server (needs user OK).
 5. **Reverted live edit?** `selfHeal` undoes patches in seconds. Fix belongs in `values.yaml`.
 6. **Stuck resources**: pods Pending (PVC/Longhorn attach, node affinity, Multus NAD), `Terminating` with hard NFS/SMB mounts, scale-to-zero apps (Sablier) showing 0 replicas = expected, not Degraded.
-7. **Vault sealed?** `<secret:...>` render failures across many apps at once → check Vault pod status first.
+7. **Vault sealed?** `<secret:...>` render failures across many apps at once → check Vault pod status first. Vault healthy but unreachable → its network policy; emergency command in `wiki/01-platform/secrets-vault.md#network-policy`.
 
 Return: root cause (1-2 lines), evidence (commands + key output, trimmed), recommended fix, and what needs the user's approval.

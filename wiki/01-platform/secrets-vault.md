@@ -117,3 +117,36 @@ Keep stdout as the target: Vault refuses requests when its only audit device can
 Cluster Claude sessions (policy `claude-session`) read everything under `kv/`, write only
 `claude-session/{memory-inbox,rescue,state}/*`, and may create but never change a secret under `workload/` and `system/`.
 Adding a key to an existing secret therefore has to be done from the laptop.
+
+## Network policy {#network-policy}
+
+Only three callers reach Vault on port 8200 (`system/secrets/vault/templates/networkpolicy.yaml`): the ArgoCD repo server,
+the Claude session pods and the internal Traefik, which carries the laptop and the web page. **A new caller needs a rule
+there.** The policy selects the Vault server pod only; Vaultwarden shares the namespace and is not covered.
+
+- A pod that has just started can be refused for a second or two, until the rules know its address. Retry the first call.
+- `kubectl -n secrets port-forward svc/vault 8200` and `kubectl exec` into `vault-0` keep working.
+- After a bump of ArgoCD, Traefik or Vault, check that the labels in the policy still match the pods.
+
+If it blocks too much, ArgoCD cannot render the fix, because rendering needs Vault. Open Vault **first** with this extra
+policy (policies add up, and ArgoCD leaves it alone), then revert the commit, wait for the sync, and delete it again:
+
+```sh
+kubectl apply -f - <<'YAML'
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: {name: emergency-allow-vault, namespace: secrets}
+spec:
+  podSelector: {matchLabels: {app.kubernetes.io/name: vault, component: server}}
+  policyTypes: [Ingress]
+  ingress: [{}]
+YAML
+```
+
+## SSH certificates for Claude {#ssh-ca}
+
+The mount `ssh-claude` is an SSH CA. Role `session` signs a key made in a session pod for 8 hours; role `laptop` does the
+same for Claude on the laptop. The machines trust it through `ansible/playbooks/setup-ssh-ca.yml` and check the source
+address themselves. The CA's private key exists only in Vault's data volume: disabling the mount destroys it, and every
+machine then needs a new public half. Certificates depend on the clock: a Raspberry Pi that lost power can refuse them
+until its time is synchronised, the owner's own key still works then.
